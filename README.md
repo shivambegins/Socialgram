@@ -5,7 +5,7 @@ Socialgram is a modern, real-time social media web application built with **Djan
 ## 🚀 Features
 
 ### Core Social Features
-- **User Authentication:** Secure signup, login, and robust password reset flow via real SMTP email.
+- **User Authentication:** Signup, login, and password resets using Brevo over HTTPS.
 - **Custom Profiles:** Upload avatars, write bios, update locations, and view activity stats.
 - **Posts & Feed:** Create posts with images and captions. The home feed intelligently filters out blocked users and prioritizes relevant content.
 - **Interactions:** Like posts, leave comments, and share content seamlessly.
@@ -28,7 +28,7 @@ Socialgram is a modern, real-time social media web application built with **Djan
 - **Frontend:** HTML5, CSS3, Vanilla JavaScript, Chart.js (for Screen Time analytics)
 - **Real-Time Video/Audio:** WebRTC
 - **Database:** SQLite (default for development), configurable for PostgreSQL.
-- **Authentication:** Django Auth, `python-dotenv` for managing environment variables (like SMTP credentials).
+- **Authentication:** Django Auth, `python-dotenv` for managing environment variables.
 
 ## 💻 Local Development Setup
 
@@ -38,7 +38,7 @@ git clone https://github.com/shivambegins/Socialgram.git
 cd Socialgram
 ```
 
-### 2. Create and activate a Virtual Environment
+### 2. Create and activate a virtual environment with Python 3.12 or later
 ```bash
 python -m venv venv
 # On Windows:
@@ -52,18 +52,38 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 4. Configure Environment Variables
-Create a `.env` file in the root directory (same level as `manage.py`) and add your SMTP credentials for password resets and OTP emails:
-```env
-EMAIL_HOST_USER=your_email@gmail.com
-EMAIL_HOST_PASSWORD=your_16_character_app_password
+### 4. Configure transactional email
+
+Password reset links and account deletion codes use [Brevo's transactional email API](https://developers.brevo.com/docs/send-a-transactional-email) over HTTPS. [Render Free blocks outbound SMTP ports](https://render.com/docs/free). Gmail app passwords and Brevo SMTP credentials cannot be used for this integration.
+
+For development, use an untracked `.env` file next to `manage.py`. In production, set the values directly in Render under **Environment**. Never commit credentials.
+
+| Setting | Value |
+| --- | --- |
+| `BREVO_API_KEY` | A private Brevo v3 API key from the [API Keys tab](https://app.brevo.com/settings/keys/api). |
+| `BREVO_SENDER_EMAIL` | The verified sender's bare email address, without a display name. Verify the sender and authenticate its domain in Brevo. |
+| `SECRET_KEY` | A private, randomly generated Django secret that stays the same across restarts. Required on Render. |
+| `DEBUG` | Set to `False` in production. |
+| `ALLOWED_HOSTS` | The actual hostnames of the service, separated by commas. |
+| `DATABASE_URL` | A durable database connection for production. Migrate existing data before switching databases. |
+
+Use **Save only** while preparing a Render rollout. Confirm the existing database and uploaded media are backed up first. Local SQLite and uploaded files on Render Free can disappear during a redeploy. The build uses Python 3.12.16 and `bash build.sh`. Existing manually created services may need these settings applied separately. Revoke old credentials and remove obsolete SMTP variables once they are no longer in use. Changing the Django secret invalidates old sessions and password reset links. Request fresh deletion codes after upgrading.
+
+### 5. Apply migrations and check the installation
+
+```bash
+python manage.py migrate
+python manage.py check
+python manage.py test
 ```
 
-### 5. Run Database Migrations
-```bash
-python manage.py makemigrations
-python manage.py migrate
-```
+Tests use a simulated Brevo response and do not send real email. See [the performance review](PERFORMANCE.md) for the query measurements.
+
+For a live delivery check, use a dedicated test account you own. Request a password reset and compare Brevo's transactional logs with the inbox and spam folder. The reset page always gives a generic response to protect account privacy. For account deletion, request a code and stop before submitting it. Entering a valid code permanently deletes the account.
+
+- Missing key or sender errors in the application logs refer to the environment settings above.
+- For HTTP 401 or 403, check the API key, transactional email access and Brevo account restrictions. For 429, check rate limits. For a timeout or 5xx, check provider availability before retrying.
+- A successful API response confirms acceptance. Brevo's delivery logs show whether the mailbox accepted the email. Check sender verification, domain authentication, bounces and suppression if mail is missing.
 
 ### 6. Start the Development Server
 Because this app relies heavily on WebSockets, it runs via an ASGI server. 
