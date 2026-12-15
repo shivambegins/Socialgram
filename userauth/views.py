@@ -1,15 +1,26 @@
+import logging
 import random
+import secrets
+from datetime import timedelta
+
+from django.contrib import messages as alerts
+from django.contrib.auth.hashers import check_password, make_password
+from django.core.exceptions import ValidationError
+from django.core.mail import send_mail
+from django.utils import timezone
+from django.core.validators import validate_email
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.models import User
 from django.contrib.auth import authenticate, login, logout
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.contrib.auth.decorators import login_required
 from django.db.models import Q, Count, F, Avg
 from django.views.decorators.http import require_POST
 from django.conf import settings
 from django.core.cache import cache
 import requests
+from .mail import DeliveryError
 from .queries import direct_previews, inbox_previews, post_page
 from .models import Profile, Post, Connection, Like, Comment, Notification, Message, Share, PostView, MessageGroup, GroupMember, GroupMessage, BlockedUser, OTPToken, DailyScreenTime, MemorableMoment, MeetingTranscript
 # Create your views here.
@@ -408,9 +419,6 @@ def merge_call(request):
 
 
 
-from django.core.mail import send_mail
-from django.utils import timezone
-from datetime import timedelta
 
 @login_required
 def user_settings(request):
@@ -423,7 +431,6 @@ def user_settings(request):
     account_age = (timezone.now().date() - user.date_joined.date()).days
     
     # Calculate Screen Time
-    from datetime import timedelta
     import json
     today = timezone.now().date()
     
@@ -484,46 +491,85 @@ def unblock_user(request, username):
         return redirect('user_settings')
     return redirect('profile', username=username)
 
+OTP_LIFETIME = timedelta(minutes=10)
+RESEND_DELAY = timedelta(seconds=60)
+MAX_OTP_ATTEMPTS = 5
+
+
+def _deletion_codes(user):
+    return OTPToken.objects.filter(user=user, purpose='delete_account').order_by('-created_at', '-pk')
+
+
 @login_required
+@require_POST
 def request_account_deletion(request):
-    if request.method == 'POST':
-        user = request.user
-        otp_code = f"{random.randint(100000, 999999)}"
-        
-        OTPToken.objects.filter(user=user, purpose='delete_account').delete()
-        OTPToken.objects.create(user=user, token=otp_code, purpose='delete_account')
-        
-        try:
-            send_mail(
-                'Delete Account OTP - Socialgram',
-                f'Your One-Time Password to delete your account is: {otp_code}\n\nThis code will expire in 10 minutes.\nIf you did not request this, please ignore this email and secure your account.',
-                settings.DEFAULT_FROM_EMAIL,
-                [user.email],
-                fail_silently=False,
-            )
+    user = request.user
+    recipient = user.email.strip()
+    try:
+        validate_email(recipient)
+    except ValidationError:
+        alerts.error(request, 'Your account needs a valid email address to receive a code.')
+        return redirect('user_settings')
+
+    previous = _deletion_codes(user).first()
+    if previous and previous.created_at > timezone.now() - RESEND_DELAY:
+        alerts.info(request, 'Please wait one minute before requesting another code.')
+        return redirect('verify_account_deletion')
+
+    # Cover double clicks while the provider is still responding. The database
+    # timestamp above enforces the cooldown across workers after a successful send.
+    lock = f'delete-email-in-flight:{user.pk}'
+    if not cache.add(lock, True, timeout=30):
+        alerts.info(request, 'A code request is in progress. Please wait a moment.')
+        return redirect('user_settings')
+    try:
+        code = str(100000 + secrets.randbelow(900000))
+        sent = send_mail(
+            'Socialgram account deletion code',
+            f'Your Socialgram deletion code is {code}. It expires in 10 minutes.\n\n'
+            'Never share this code. If you did not request deletion, ignore this email.',
+            settings.DEFAULT_FROM_EMAIL,
+            [recipient],
+        )
+        if sent != 1:
+            raise DeliveryError('no message accepted')
+        # Keep the previous code valid if delivery fails. Never hold a database
+        # transaction open while waiting for the external service.
+        with transaction.atomic():
+            _deletion_codes(user).delete()
+            OTPToken.objects.create(user=user, purpose='delete_account', token=make_password(code))
+        return redirect('verify_account_deletion')
+    except DeliveryError as exc:
+        logging.getLogger(__name__).warning('Deletion email failed (%s)', exc)
+        alerts.error(request, 'We could not send a new code. Please try again later.')
+        if previous and previous.created_at > timezone.now() - OTP_LIFETIME:
             return redirect('verify_account_deletion')
-        except Exception as e:
-            return redirect('user_settings')
-    return redirect('user_settings')
+        return redirect('user_settings')
+    finally:
+        cache.delete(lock)
+
 
 @login_required
 def verify_account_deletion(request):
     if request.method == 'POST':
-        otp_input = request.POST.get('otp', '').strip()
-        user = request.user
-        
-        token_obj = OTPToken.objects.filter(user=user, purpose='delete_account').order_by('-created_at').first()
-        if not token_obj:
-            return redirect('user_settings')
-            
-        if timezone.now() > token_obj.created_at + timedelta(minutes=10):
-            token_obj.delete()
-            return redirect('user_settings')
-            
-        if token_obj.token == otp_input:
-            user.delete()
-            return redirect('login')
-            
+        value = request.POST.get('otp', '').strip()
+        with transaction.atomic():
+            active = _deletion_codes(request.user).select_for_update().first()
+            if not active or active.created_at <= timezone.now() - OTP_LIFETIME:
+                if active:
+                    active.delete()
+                alerts.error(request, 'This code is no longer valid. Request a new code.')
+                return redirect('user_settings')
+            if len(value) == 6 and value.isascii() and value.isdigit() and check_password(value, active.token):
+                request.user.delete()
+                return redirect('login')
+            active.failed_attempts += 1
+            if active.failed_attempts >= MAX_OTP_ATTEMPTS:
+                active.delete()
+                alerts.error(request, 'Too many incorrect attempts. Request a new code.')
+                return redirect('user_settings')
+            active.save(update_fields=['failed_attempts'])
+            alerts.error(request, 'Incorrect code. Check the latest email and try again.')
     return render(request, 'userauth/delete_account_verify.html')
 
 
