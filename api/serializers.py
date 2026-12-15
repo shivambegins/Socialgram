@@ -22,6 +22,8 @@ class PostSerializer(serializers.ModelSerializer):
         fields = ['id', 'user', 'image', 'caption', 'created_AT', 'no_likes', 'is_liked']
 
     def get_is_liked(self, obj):
+        if hasattr(obj, 'viewer_liked'):
+            return obj.viewer_liked
         request = self.context.get('request')
         if request and request.user.is_authenticated:
             return Like.objects.filter(post=obj, user=request.user).exists()

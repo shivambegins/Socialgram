@@ -2,13 +2,21 @@ from rest_framework import viewsets, permissions, status
 from rest_framework.response import Response
 from rest_framework.decorators import api_view, permission_classes
 from django.contrib.auth.models import User
-from userauth.models import Profile, Post
+from django.db.models import Exists, OuterRef
+from userauth.models import Like, Profile, Post
 from .serializers import UserSerializer, ProfileSerializer, PostSerializer
 
 class PostViewSet(viewsets.ModelViewSet):
-    queryset = Post.objects.all().order_by('-created_AT')
+    queryset = Post.objects.select_related('user').order_by('-created_AT', '-pk')
     serializer_class = PostSerializer
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+
+    def get_queryset(self):
+        posts = super().get_queryset()
+        if self.request.user.is_authenticated:
+            likes = Like.objects.filter(post_id=OuterRef('pk'), user=self.request.user)
+            posts = posts.annotate(viewer_liked=Exists(likes))
+        return posts
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
