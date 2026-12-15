@@ -1,4 +1,3 @@
-from django.contrib import admin
 from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
@@ -6,7 +5,7 @@ from userauth import views
 from django.contrib.auth import views as auth_views
 
 urlpatterns = [
-    path('admin/', admin.site.urls),
+    path('news/', views.news_panel, name='news_panel'),
     path('', views.home, name='home'),
     path('signup/', views.signup, name='signup'),
     path('login/', views.login_view, name='login'),
@@ -16,6 +15,8 @@ urlpatterns = [
     path('connect/<int:user_id>/', views.connect, name='connect'),
     path('like/<uuid:post_id>/', views.like_post, name='like_post'),
     # Comments
+    path('post/<uuid:post_id>/comments/', views.post_activity, name='post_comments'),
+    path('post/<uuid:post_id>/likes/', views.post_activity, {'likes': True}, name='post_likes'),
     path('comment/<uuid:post_id>/', views.add_comment, name='add_comment'),
     path('comment/delete/<int:comment_id>/', views.delete_comment, name='delete_comment'),
     # Share

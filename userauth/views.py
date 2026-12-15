@@ -1,15 +1,16 @@
-from django.contrib.auth.models import AbstractUser
-from django.http import HttpResponse, JsonResponse
+import random
+from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.models import User
 from django.contrib.auth import authenticate, login, logout
 from django.db import IntegrityError
 from django.contrib.auth.decorators import login_required
-from django.db.models import Q, Count, Max
+from django.db.models import Q, Count, F, Avg
 from django.views.decorators.http import require_POST
 from django.conf import settings
 from django.core.cache import cache
 import requests
+from .queries import direct_previews, inbox_previews, post_page
 from .models import Profile, Post, Connection, Like, Comment, Notification, Message, Share, PostView, MessageGroup, GroupMember, GroupMessage, BlockedUser, OTPToken, DailyScreenTime, MemorableMoment, MeetingTranscript
 # Create your views here.
 def signup(request):
@@ -67,51 +68,23 @@ def home(request):
         for cap in welcome_items:
             Post.objects.create(user=request.user, caption=cap)
 
-    posts = Post.objects.select_related('user').prefetch_related(
-        'like_set__user', 'comments__user', 'shares'
-    ).order_by('-created_AT')
-    liked_ids   = set(Like.objects.filter(user=request.user).values_list('post_id', flat=True))
-    shared_ids  = set(Share.objects.filter(user=request.user).values_list('post_id', flat=True))
-    connected_ids = set(Connection.objects.filter(from_user=request.user).values_list('to_user_id', flat=True))
-    suggestions = get_suggested_users(request.user)
-    news        = get_trending_news()
-    unread_notif_count = Notification.objects.filter(recipient=request.user, is_read=False).count()
-    # Record PostViews in bulk (ignore already-viewed)
-    viewed_ids = set(PostView.objects.filter(user=request.user).values_list('post_id', flat=True))
-    new_views  = [PostView(user=request.user, post=p) for p in posts if p.id not in viewed_ids]
-    if new_views:
-        PostView.objects.bulk_create(new_views, ignore_conflicts=True)
-    # Get recent conversations
-    partners_sent = Message.objects.filter(sender=request.user).values_list('recipient_id', flat=True)
-    partners_recv = Message.objects.filter(recipient=request.user).values_list('sender_id', flat=True)
-    partner_ids   = set(partners_sent) | set(partners_recv)
-    partners = User.objects.filter(id__in=partner_ids).select_related('profile')
-    
-    conversations = []
-    for partner in partners:
-        last_msg = (
-            Message.objects
-            .filter(
-                Q(sender=request.user, recipient=partner) |
-                Q(sender=partner, recipient=request.user)
-            )
-            .order_by('-created_at')
-            .first()
-        )
-        unread = Message.objects.filter(sender=partner, recipient=request.user, is_read=False).count()
-        conversations.append({'partner': partner, 'last_msg': last_msg, 'unread': unread})
-    conversations.sort(key=lambda c: c['last_msg'].created_at if c['last_msg'] else 0, reverse=True)
-
+    page = post_page(Post.objects.all(), request.user, request.GET)
+    post_ids = [post.pk for post in page['posts']]
+    viewed = set(PostView.objects.filter(
+        user=request.user, post_id__in=post_ids
+    ).values_list('post_id', flat=True))
+    PostView.objects.bulk_create(
+        [PostView(user=request.user, post_id=pk) for pk in post_ids if pk not in viewed],
+        ignore_conflicts=True,
+    )
     return render(request, 'main.html', {
-        'posts': posts,
-        'liked_ids': liked_ids,
-        'shared_ids': shared_ids,
-        'connected_ids': connected_ids,
-        'suggestions': suggestions,
-        'news': news,
-        'unread_notif_count': unread_notif_count,
-        'conversations': conversations,
+        **page,
+        'suggestions': get_suggested_users(request.user),
+        'news': cache.get('trending_news'),
+        'unread_notif_count': Notification.objects.filter(recipient=request.user, is_read=False).count(),
+        'conversations': direct_previews(request.user, limit=5),
     })
+
 
 @login_required
 def find_users(request):
@@ -167,6 +140,8 @@ def like_post(request, post_id):
 def get_trending_news():
     news = cache.get('trending_news')
     if news is None:
+        if not getattr(settings, 'CURRENTS_API_KEY', None):
+            return []
         try:
             resp = requests.get(
                 'https://newsapi.org/v2/top-headlines',
@@ -178,28 +153,31 @@ def get_trending_news():
                 },
                 timeout=5,
             )
-            data = resp.json()
-            news = data.get('articles', [])[:5]
-        except Exception:
+            resp.raise_for_status()
+            articles = resp.json().get('articles') or []
+            news = [item for item in articles if isinstance(item, dict)
+                    and str(item.get('url')).startswith(('https://', 'http://'))][:5]
+        except (requests.RequestException, ValueError, AttributeError, TypeError):
             news = []
-        cache.set('trending_news', news, 60 * 30)
+        cache.set('trending_news', news, 60 * 30 if news else 60)
     return news
 
+@login_required
+def news_panel(request):
+    # The optional external news request should never hold up the feed response.
+    return render(request, 'news_items.html', {'news': get_trending_news()})
+
+
 def get_suggested_users(user, limit=5):
-    """
-    Returns a list of (User, mutual_count) tuples ordered by mutual connections.
-    Falls back to same-location users, then random members.
-    mutual_count is 0 for fallback entries.
-    """
-    connected_ids = set(
-        Connection.objects.filter(from_user=user).values_list('to_user_id', flat=True)
-    )
-    excluded_ids = connected_ids | {user.id}
+    """Prefer mutuals and nearby members. Keep large connection sets in SQL."""
+    connected = Connection.objects.filter(from_user=user).values('to_user_id')
+    candidates = User.objects.exclude(pk=user.pk).exclude(pk__in=connected).select_related('profile')
     # Tier 1: mutual connections
     mutual_rows = (
         Connection.objects
-        .filter(from_user_id__in=connected_ids)
-        .exclude(to_user_id__in=excluded_ids)
+        .filter(from_user_id__in=connected)
+        .exclude(to_user=user)
+        .exclude(to_user_id__in=connected)
         .values('to_user_id')
         .annotate(mutual_count=Count('to_user_id'))
         .order_by('-mutual_count')[:limit]
@@ -216,219 +194,42 @@ def get_suggested_users(user, limit=5):
         except Profile.DoesNotExist:
             location = ''
         if location:
-            seen_ids = excluded_ids | {u.id for u, _ in suggestions}
-            more = (User.objects
-                    .filter(profile__location=location)
-                    .exclude(id__in=seen_ids)
-                    .select_related('profile')[:limit - len(suggestions)])
-            suggestions += [(u, 0) for u in more]
-    # Tier 3: anyone else
+            nearby = candidates.filter(profile__location=location).exclude(pk__in=suggested_ids)
+            suggestions.extend((u, 0) for u in nearby.order_by('pk')[:limit - len(suggestions)])
+    # Seek from a random key and wrap once instead of randomly sorting every user.
     if len(suggestions) < limit:
-        seen_ids = excluded_ids | {u.id for u, _ in suggestions}
-        more = (User.objects
-                .exclude(id__in=seen_ids)
-                .select_related('profile')
-                .order_by('?')[:limit - len(suggestions)])
-        suggestions += [(u, 0) for u in more]
+        others = candidates.exclude(pk__in=[u.pk for u, _ in suggestions]).order_by('pk')
+        pivot = random.randint(1, User.objects.order_by('-pk').values_list('pk', flat=True).first())
+        for batch in (others.filter(pk__gte=pivot), others.filter(pk__lt=pivot)):
+            suggestions.extend((u, 0) for u in batch[:limit - len(suggestions)])
+            if len(suggestions) == limit:
+                break
     return suggestions
 
 
 # ── Comments ──────────────────────────────────────────────────────────────────
 
 @login_required
-@require_POST
-def add_comment(request, post_id):
-    post = get_object_or_404(Post, id=post_id)
-    text = request.POST.get('text', '').strip()
-    if text:
-        comment = Comment.objects.create(user=request.user, post=post, text=text)
-        if post.user != request.user:
-            Notification.objects.create(
-                recipient=post.user, sender=request.user,
-                notif_type='comment', post=post
-            )
-    return redirect(request.META.get('HTTP_REFERER', '/'))
-
-
-@login_required
-@require_POST
-def delete_comment(request, comment_id):
-    comment = get_object_or_404(Comment, id=comment_id, user=request.user)
-    comment.delete()
-    return redirect(request.META.get('HTTP_REFERER', '/'))
-
-
-# ── Share ─────────────────────────────────────────────────────────────────────
-
-@login_required
-def share_post(request, post_id):
-    post = get_object_or_404(Post, id=post_id)
-    _, created = Share.objects.get_or_create(user=request.user, post=post)
-    if created and post.user != request.user:
-        Notification.objects.create(
-            recipient=post.user, sender=request.user,
-            notif_type='share', post=post
-        )
-    return redirect(request.META.get('HTTP_REFERER', '/'))
-
-
-# ── Delete Post ───────────────────────────────────────────────────────────────
-
-@login_required
-@require_POST
-def delete_post(request, post_id):
-    partners_sent = Message.objects.filter(sender=request.user).values_list('recipient_id', flat=True)
-    partners_recv = Message.objects.filter(recipient=request.user).values_list('sender_id', flat=True)
-    partner_ids   = set(partners_sent) | set(partners_recv)
-    partners = User.objects.filter(id__in=partner_ids).select_related('profile')
-    
-    conversations = []
-    for partner in partners:
-        last_msg = (
-            Message.objects
-            .filter(
-                Q(sender=request.user, recipient=partner) |
-                Q(sender=partner, recipient=request.user)
-            )
-            .order_by('-created_at')
-            .first()
-        )
-        unread = Message.objects.filter(sender=partner, recipient=request.user, is_read=False).count()
-        conversations.append({'partner': partner, 'last_msg': last_msg, 'unread': unread})
-    conversations.sort(key=lambda c: c['last_msg'].created_at if c['last_msg'] else 0, reverse=True)
-
-    return render(request, 'main.html', {
-        'posts': posts,
-        'liked_ids': liked_ids,
-        'shared_ids': shared_ids,
-        'connected_ids': connected_ids,
-        'suggestions': suggestions,
-        'news': news,
-        'unread_notif_count': unread_notif_count,
-        'conversations': conversations,
+def post_activity(request, post_id, *, likes=False):
+    """Return one batch of reactions for a post visible in the public feed."""
+    post = get_object_or_404(Post.objects.only('pk'), pk=post_id)
+    try:
+        after = int(request.GET.get('after', 0))
+        if not 0 <= after < 2**63:
+            raise ValueError
+    except ValueError:
+        return HttpResponseBadRequest('Invalid activity cursor')
+    model = Like if likes else Comment
+    fields = ['user__username', 'created_at']
+    if not likes:
+        fields.append('text')
+    size = 20
+    rows = list(model.objects.filter(post=post, pk__gt=after).select_related('user')
+                .only(*fields).order_by('pk')[:size + 1])
+    return render(request, 'post_activity.html', {
+        'post': post, 'likes': likes, 'rows': rows[:size], 'more': len(rows) > size,
     })
 
-@login_required
-def find_users(request):
-    query = request.GET.get('q', '').strip()
-    connected_ids = set(Connection.objects.filter(from_user=request.user).values_list('to_user_id', flat=True))
-    users_qs = (User.objects
-                .exclude(id=request.user.id)
-                .select_related('profile'))
-    if query:
-        users_qs = users_qs.filter(Q(username__icontains=query))
-    # Build (user, mutual_count) pairs
-    mutual_qs = (
-        Connection.objects
-        .filter(from_user_id__in=connected_ids, to_user__in=users_qs)
-        .values('to_user_id')
-        .annotate(cnt=Count('id'))
-    )
-    mutual_map = {row['to_user_id']: row['cnt'] for row in mutual_qs}
-    users = [(u, mutual_map.get(u.id, 0)) for u in users_qs]
-    return render(request, 'find_users.html', {
-        'users': users,
-        'connected_ids': connected_ids,
-        'query': query,
-    })
-
-@login_required
-def connect(request, user_id):
-    target = get_object_or_404(User, id=user_id)
-    _, created = Connection.objects.get_or_create(from_user=request.user, to_user=target)
-    if created:
-        Notification.objects.create(
-            recipient=target, sender=request.user, notif_type='follow'
-        )
-    return redirect(request.META.get('HTTP_REFERER', '/'))
-
-@login_required
-def like_post(request, post_id):
-    post = get_object_or_404(Post, id=post_id)
-    like, created = Like.objects.get_or_create(user=request.user, post=post)
-    if not created:
-        like.delete()
-        post.no_likes = max(0, post.no_likes - 1)
-    else:
-        post.no_likes += 1
-        if post.user != request.user:
-            Notification.objects.create(
-                recipient=post.user, sender=request.user, notif_type='like', post=post
-            )
-    post.save()
-    return redirect(request.META.get('HTTP_REFERER', '/'))
-
-
-def get_trending_news():
-    news = cache.get('trending_news')
-    if news is None:
-        try:
-            resp = requests.get(
-                'https://newsapi.org/v2/top-headlines',
-                params={
-                    'apiKey': settings.CURRENTS_API_KEY,
-                    'category': 'technology',
-                    'language': 'en',
-                    'pageSize': 5,
-                },
-                timeout=5,
-            )
-            data = resp.json()
-            news = data.get('articles', [])[:5]
-        except Exception:
-            news = []
-        cache.set('trending_news', news, 60 * 30)
-    return news
-
-def get_suggested_users(user, limit=5):
-    """
-    Returns a list of (User, mutual_count) tuples ordered by mutual connections.
-    Falls back to same-location users, then random members.
-    mutual_count is 0 for fallback entries.
-    """
-    connected_ids = set(
-        Connection.objects.filter(from_user=user).values_list('to_user_id', flat=True)
-    )
-    excluded_ids = connected_ids | {user.id}
-    # Tier 1: mutual connections
-    mutual_rows = (
-        Connection.objects
-        .filter(from_user_id__in=connected_ids)
-        .exclude(to_user_id__in=excluded_ids)
-        .values('to_user_id')
-        .annotate(mutual_count=Count('to_user_id'))
-        .order_by('-mutual_count')[:limit]
-    )
-    mutual_map = {row['to_user_id']: row['mutual_count'] for row in mutual_rows}
-    suggested_ids = list(mutual_map.keys())
-    tier1_users = list(User.objects.filter(id__in=suggested_ids).select_related('profile'))
-    tier1_users.sort(key=lambda u: suggested_ids.index(u.id))
-    suggestions = [(u, mutual_map[u.id]) for u in tier1_users]
-    # Tier 2: same location
-    if len(suggestions) < limit:
-        try:
-            location = user.profile.location
-        except Profile.DoesNotExist:
-            location = ''
-        if location:
-            seen_ids = excluded_ids | {u.id for u, _ in suggestions}
-            more = (User.objects
-                    .filter(profile__location=location)
-                    .exclude(id__in=seen_ids)
-                    .select_related('profile')[:limit - len(suggestions)])
-            suggestions += [(u, 0) for u in more]
-    # Tier 3: anyone else
-    if len(suggestions) < limit:
-        seen_ids = excluded_ids | {u.id for u, _ in suggestions}
-        more = (User.objects
-                .exclude(id__in=seen_ids)
-                .select_related('profile')
-                .order_by('?')[:limit - len(suggestions)])
-        suggestions += [(u, 0) for u in more]
-    return suggestions
-
-
-# ── Comments ──────────────────────────────────────────────────────────────────
 
 @login_required
 @require_POST
@@ -481,7 +282,7 @@ def delete_post(request, post_id):
 
 @login_required
 def notifications_view(request):
-    notifs = Notification.objects.filter(recipient=request.user).select_related('sender', 'post')
+    notifs = Notification.objects.filter(recipient=request.user).select_related('sender__profile')
     notifs.filter(is_read=False).update(is_read=True)
     return render(request, 'notifications.html', {'notifs': notifs})
 
@@ -492,52 +293,18 @@ def notifications_view(request):
 def inbox(request):
     """Show one row per conversation partner, with latest message preview."""
     user = request.user
-    # All user IDs this user has exchanged messages with
-    partners_sent = Message.objects.filter(sender=user).values_list('recipient_id', flat=True)
-    partners_recv = Message.objects.filter(recipient=user).values_list('sender_id', flat=True)
-    partner_ids   = set(partners_sent) | set(partners_recv)
-    partners = User.objects.filter(id__in=partner_ids).select_related('profile')
-    
-    # Build conversation previews
-    conversations = []
-    for partner in partners:
-        last_msg = (
-            Message.objects
-            .filter(
-                Q(sender=user, recipient=partner) |
-                Q(sender=partner, recipient=user)
-            )
-            .order_by('-created_at')
-            .first()
-        )
-        unread = Message.objects.filter(sender=partner, recipient=user, is_read=False).count()
-        conversations.append({'partner': partner, 'last_msg': last_msg, 'unread': unread, 'is_group': False})
-        
-    # Fetch group conversations
-    groups = MessageGroup.objects.filter(members__user=user)
-    for grp in groups:
-        last_msg = grp.messages.order_by('-created_at').first()
-        conversations.append({
-            'is_group': True,
-            'group': grp,
-            'partner': grp,  # alias for templating consistency
-            'last_msg': last_msg,
-            'unread': 0
-        })
-
-    conversations.sort(key=lambda c: c['last_msg'].created_at if c['last_msg'] else c.get('group', getattr(c.get('partner'), 'date_joined', None)).created_at if c.get('is_group') else 0, reverse=True)
-    
-    all_users = User.objects.exclude(id=user.id)
+    conversations = inbox_previews(user)
+    all_users = User.objects.exclude(id=user.id).only('id', 'username')
     return render(request, 'inbox.html', {'conversations': conversations, 'all_users': all_users})
 
 
 @login_required
 def conversation(request, user_id):
-    partner  = get_object_or_404(User, id=user_id)
+    partner = get_object_or_404(User.objects.select_related('profile'), id=user_id)
     messages = Message.objects.filter(
         Q(sender=request.user, recipient=partner) |
         Q(sender=partner, recipient=request.user)
-    ).order_by('created_at')
+    ).order_by('created_at', 'pk')
     # Mark received messages as read
     messages.filter(sender=partner, recipient=request.user, is_read=False).update(is_read=True)
     if request.method == 'POST':
@@ -589,21 +356,20 @@ def edit_post(request, post_id):
 
 @login_required
 def profile(request, username):
-    user = get_object_or_404(User, username=username)
-    
-    # Increment view count if not own profile
-    if request.user.is_authenticated and request.user != user:
-        # Prevent rapid refreshing by checking session (optional, but simple approach here)
+    user = get_object_or_404(User.objects.select_related('profile'), username=username)
+    if request.user.pk != user.pk and hasattr(user, 'profile'):
+        Profile.objects.filter(user=user).update(view_count=F('view_count') + 1)
         user.profile.view_count += 1
-        user.profile.save()
-        
-    posts = Post.objects.filter(user=user).order_by('-created_AT')
-    connected_ids = set(Connection.objects.filter(from_user=request.user).values_list('to_user_id', flat=True)) if request.user.is_authenticated else set()
+
+    page = post_page(Post.objects.filter(user=user), request.user, request.GET)
+    connected_ids = set(Connection.objects.filter(
+        from_user=request.user, to_user=user
+    ).values_list('to_user_id', flat=True))
     moments = MemorableMoment.objects.filter(user=user).order_by('-created_at')
     
     return render(request, 'profile.html', {
         'profile_user': user,
-        'posts': posts,
+        **page,
         'connected_ids': connected_ids,
         'moments': moments
     })
@@ -642,7 +408,6 @@ def merge_call(request):
 
 
 
-import random
 from django.core.mail import send_mail
 from django.utils import timezone
 from datetime import timedelta
@@ -658,13 +423,14 @@ def user_settings(request):
     account_age = (timezone.now().date() - user.date_joined.date()).days
     
     # Calculate Screen Time
-    from django.db.models import Sum, Avg
     from datetime import timedelta
     import json
     today = timezone.now().date()
     
-    today_record = DailyScreenTime.objects.filter(user=user, date=today).first()
-    today_seconds = today_record.time_seconds if today_record else 0
+    recent = dict(DailyScreenTime.objects.filter(
+        user=user, date__range=(today - timedelta(days=6), today)
+    ).values_list('date', 'time_seconds'))
+    today_seconds = recent.get(today, 0)
     today_str = f"{today_seconds // 3600}h {(today_seconds % 3600) // 60}m"
     
     agg = DailyScreenTime.objects.filter(user=user).aggregate(Avg('time_seconds'))
@@ -676,15 +442,14 @@ def user_settings(request):
     data = []
     for i in range(6, -1, -1):
         day = today - timedelta(days=i)
-        record = DailyScreenTime.objects.filter(user=user, date=day).first()
-        secs = record.time_seconds if record else 0
+        secs = recent.get(day, 0)
         labels.append(day.strftime('%a')) # 'Mon', 'Tue'
         data.append(round(secs / 60)) # In minutes for the graph
         
     chart_data = json.dumps({'labels': labels, 'data': data})
     
     liked_posts = Post.objects.filter(like__user=user).order_by('-like__created_at')
-    user_comments = Comment.objects.filter(user=user).select_related('post').order_by('-created_at')
+    user_comments = Comment.objects.filter(user=user).select_related('post__user').order_by('-created_at')
     blocked_users = BlockedUser.objects.filter(blocker=user).select_related('blocked__profile')
     
     context = {
@@ -772,8 +537,7 @@ def ping_screen_time(request):
         if 0 < seconds <= 120:
             today = timezone.now().date()
             record, _ = DailyScreenTime.objects.get_or_create(user=request.user, date=today)
-            record.time_seconds += seconds
-            record.save()
+            DailyScreenTime.objects.filter(pk=record.pk).update(time_seconds=F('time_seconds') + seconds)
             return JsonResponse({'status': 'ok'})
     except:
         pass

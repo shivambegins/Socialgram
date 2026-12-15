@@ -27,6 +27,12 @@ class Post(models.Model):
     created_AT = models.DateTimeField(auto_now_add=True)
     no_likes = models.IntegerField(default=0)
 
+    class Meta:
+        indexes = [
+            models.Index(fields=['-created_AT', '-id'], name='post_feed_order'),
+            models.Index(fields=['user', '-created_AT', '-id'], name='post_profile_order'),
+        ]
+
     def __str__(self):
         return self.user.username
 
