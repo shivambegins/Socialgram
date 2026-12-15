@@ -1,0 +1,7 @@
+{% if newer_url or older_url or stale_page %}
+  <nav aria-label="Post pages" style="display:flex;align-items:center;gap:14px;justify-content:space-between;padding:12px 0">
+    {% if newer_url %}<a class="btn btn-ghost" rel="prev" href="{{ newer_url }}">← Newer posts</a>{% endif %}
+    {% if newer_url or stale_page %}<a class="btn btn-ghost" href="{{ request.path }}">Latest posts</a>{% endif %}
+    {% if older_url %}<a class="btn btn-ghost" rel="next" href="{{ older_url }}" style="margin-left:auto">Older posts →</a>{% endif %}
+  </nav>
+{% endif %}

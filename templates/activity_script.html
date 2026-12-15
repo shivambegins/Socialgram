@@ -1,0 +1,26 @@
+<script>
+  async function loadActivity(button, url) {
+    if (button.disabled) return;
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Loading…';
+    try {
+      const response = await fetch(url, {redirect: 'error'});
+      if (!response.ok) throw new Error('Unavailable');
+      button.insertAdjacentHTML('beforebegin', await response.text());
+      button.remove();
+    } catch {
+      button.textContent = 'Retry · ' + label;
+      button.disabled = false;
+    }
+  }
+
+  function toggleComments(postId) {
+    const section = document.getElementById('comments-' + postId);
+    section.style.display = section.style.display === 'none' ? 'block' : 'none';
+    const button = section.querySelector('[data-comments]');
+    if (button && section.style.display === 'block') {
+      loadActivity(button, button.dataset.comments);
+    }
+  }
+</script>

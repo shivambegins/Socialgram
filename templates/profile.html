@@ -248,50 +248,35 @@
                 <button type="submit" class="btn btn-solid">Save</button>
               </div>
             </form>
-          {% if post.image %}<img class="post-image" src="{{ post.image.url }}" alt="">{% endif %}
+          {% if post.image %}<img class="post-image" {% if not forloop.first %}loading="lazy" {% endif %} decoding="async" src="{{ post.image.url }}" alt="">{% endif %}
 
           <div class="post-actions">
             <a href="{% url 'like_post' post.id %}" class="post-action {% if post.id in liked_ids %}liked{% endif %}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.8 4.6c-1.8-1.8-4.7-1.8-6.5 0L12 6.9l-2.3-2.3c-1.8-1.8-4.7-1.8-6.5 0-1.8 1.8-1.8 4.7 0 6.5L12 20l8.8-8.9c1.8-1.8 1.8-4.7 0-6.5z"/></svg>
-              {{ post.no_likes }}
+              {{ post.like_count }}
             </a>
             <button class="post-action" onclick="toggleComments('{{ post.id }}')">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
-              {{ post.comments.count }}
+              {{ post.comment_count }}
             </button>
             <a href="{% url 'share_post' post.id %}" class="post-action {% if post.id in shared_ids %}liked{% endif %}" title="Share">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12v8a2 2 0 002 2h12a2 2 0 002-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
-              {{ post.shares.count }}
+              {{ post.share_count }}
             </a>
           </div>
 
-          {% if post.like_set.all %}
+          {% if post.preview %}
             <div class="liked-by">
               Liked by
-              {% for like in post.like_set.all %}
-                <span title="{{ like.created_at|date:'M j, Y, g:i A' }}">{{ like.user.username }}{% if not forloop.last %}, {% endif %}</span>
-              {% endfor %}
+              {% include "post_activity.html" with rows=post.preview likes=True preview=True %}
             </div>
           {% endif %}
 
-          <!-- Comments -->
           <div id="comments-{{ post.id }}" style="margin-top:12px; display:none;">
-            {% for comment in post.comments.all %}
-              <div style="display:flex; align-items:flex-start; gap:8px; padding:7px 0; border-top:1px solid var(--line);">
-                <div style="width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,var(--cyan),var(--coral));flex-shrink:0;"></div>
-                <div style="flex:1;">
-                  <span style="font-size:13px;font-weight:600;color:var(--cyan);">{{ comment.user.username }}</span>
-                  <span style="font-size:13px;color:var(--text);margin-left:6px;">{{ comment.text }}</span>
-                  <div style="font-size:11px;color:var(--faint);font-family:var(--mono);margin-top:2px;">{{ comment.created_at|timesince }} ago
-                    {% if comment.user == request.user %}
-                      <form method="post" action="{% url 'delete_comment' comment.id %}" style="display:inline;">
-                        {% csrf_token %}
-                        <button type="submit" style="background:none;border:none;color:var(--coral);font-size:11px;cursor:pointer;font-family:var(--mono);margin-left:6px;">delete</button>
-                      </form>{% endif %}
-                    </div>
-                  </div>
-                </div>
-            {% endfor %}
+            {% if post.comment_count %}
+              <button class="btn btn-ghost" type="button" data-comments="{% url 'post_comments' post.id %}"
+                      onclick="loadActivity(this, this.dataset.comments)">Load comments</button>
+            {% endif %}
             <form method="post" action="{% url 'add_comment' post.id %}" style="display:flex;gap:8px;margin-top:8px;">
               {% csrf_token %}
               <input type="text" name="text" placeholder="Write a comment…" required
@@ -301,20 +286,16 @@
           </div>
         </div>
       {% empty %}
-        <div class="panel empty-state">No posts yet — be the first to share something.</div>
+        <div class="panel empty-state">{% if stale_page %}No posts left on this page.{% else %}No posts yet — be the first to share something.{% endif %}</div>
       {% endfor %}
+      {% include 'post_navigation.html' %}
     </div>
   </div>
 
   </div>
 </footer>
 
-<script>
-  function toggleComments(postId) {
-    const el = document.getElementById('comments-' + postId);
-    el.style.display = el.style.display === 'none' ? 'block' : 'none';
-  }
-</script>
+{% include 'activity_script.html' %}
 <script>
   function toggleEdit(postId) {
     const textEl = document.getElementById("post-text-" + postId);

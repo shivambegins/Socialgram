@@ -78,7 +78,7 @@
           <h3>{% if conv.is_group %}{{ conv.group.name }} <span style="font-size:11px;color:var(--muted);font-weight:normal;background:var(--line);padding:2px 6px;border-radius:4px;margin-left:6px;">Group</span>{% else %}{{ conv.partner.username }}{% endif %}</h3>
           <p>
             {% if conv.last_msg %}
-              {% if conv.last_msg.sender == request.user %}You: {% endif %}{{ conv.last_msg.text }}
+              {% if conv.last_msg.sender_id == request.user.id %}You: {% endif %}{{ conv.last_msg.text }}
             {% else %}
               No messages yet
             {% endif %}

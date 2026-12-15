@@ -1,0 +1,34 @@
+{% with last=rows|last %}
+{% if likes %}
+  {% for like in rows %}
+    <span title="{{ like.created_at|date:'M j, Y, g:i A' }}">{{ like.user.username }}{% if not forloop.last %}, {% endif %}</span>
+  {% endfor %}
+  {% if more or preview and post.like_count > 3 %}
+    <button type="button" class="btn btn-ghost"
+            onclick="loadActivity(this, '{% url 'post_likes' post.id %}?after={{ last.pk }}')">More likes</button>
+  {% endif %}
+{% else %}
+  {% for comment in rows %}
+    <div style="display:flex; align-items:flex-start; gap:8px; padding:7px 0; border-top:1px solid var(--line);">
+      <div style="width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,var(--cyan),var(--coral));flex-shrink:0;"></div>
+      <div style="flex:1;">
+        <span style="font-size:13px;font-weight:600;color:var(--cyan);">{{ comment.user.username }}</span>
+        <span style="font-size:13px;color:var(--text);margin-left:6px;">{{ comment.text }}</span>
+        <div style="font-size:11px;color:var(--faint);font-family:var(--mono);margin-top:2px;">{{ comment.created_at|timesince }} ago
+          {% if comment.user == request.user %}
+            <form method="post" action="{% url 'delete_comment' comment.id %}" style="display:inline;">
+              {% csrf_token %}
+              <button type="submit" style="background:none;border:none;color:var(--coral);font-size:11px;cursor:pointer;font-family:var(--mono);margin-left:6px;">delete</button>
+            </form>{% endif %}
+          </div>
+        </div>
+      </div>
+  {% empty %}
+    <p>No comments yet.</p>
+  {% endfor %}
+  {% if more %}
+    <button type="button" class="btn btn-ghost"
+            onclick="loadActivity(this, '{% url 'post_comments' post.id %}?after={{ last.pk }}')">More comments</button>
+  {% endif %}
+{% endif %}
+{% endwith %}

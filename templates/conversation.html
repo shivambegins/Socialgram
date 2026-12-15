@@ -113,8 +113,8 @@
 <!-- MESSAGES -->
 <div class="messages" id="messages">
   {% for msg in messages %}
-    <div class="bubble-wrap {% if msg.sender == request.user %}mine{% else %}theirs{% endif %}">
-      <div class="bubble {% if msg.sender == request.user %}mine{% else %}theirs{% endif %}">{{ msg.text }}</div>
+    <div class="bubble-wrap {% if msg.sender_id == request.user.id %}mine{% else %}theirs{% endif %}">
+      <div class="bubble {% if msg.sender_id == request.user.id %}mine{% else %}theirs{% endif %}">{{ msg.text }}</div>
       <span class="btime">{{ msg.created_at|time:"g:i A" }}</span>
     </div>
   {% empty %}
