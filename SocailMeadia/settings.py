@@ -3,6 +3,8 @@ import django.utils.cache
 django.utils.cache.cc_delim_re = re.compile(r'\s*,\s*')
 import os
 from pathlib import Path
+from django.core.exceptions import ImproperlyConfigured
+from django.core.management.utils import get_random_secret_key
 from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parent.parent / '.env')
 
@@ -27,10 +29,12 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.environ.get('SECRET_KEY', 'django-insecure-change-me-in-production')
-
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.environ.get('DEBUG', 'True') == 'True'
+DEBUG = os.environ.get('DEBUG', 'False' if os.environ.get('RENDER') else 'True') == 'True'
+SECRET_KEY = os.environ.get('SECRET_KEY', '').strip()
+if not SECRET_KEY:
+    if not DEBUG or os.environ.get('RENDER'):
+        raise ImproperlyConfigured('Set a stable SECRET_KEY in the service environment.')
+    SECRET_KEY = get_random_secret_key()
 
 ALLOWED_HOSTS = os.environ.get('ALLOWED_HOSTS', '*').split(',')
 
@@ -48,6 +52,7 @@ INSTALLED_APPS = [
     'django.contrib.contenttypes',
     'django.contrib.sessions',
     'django.contrib.messages',
+    'anymail',
     'django.contrib.staticfiles',
     'channels',
     'userauth',
@@ -141,24 +146,18 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')
-STATICFILES_DIRS = (os.path.join(BASE_DIR, 'static'),)
+STATICFILES_DIRS = [BASE_DIR / 'static'] if (BASE_DIR / 'static').is_dir() else []
 
-# Email Configuration (Django 6.1 MAILERS)
-_EMAIL_USER = os.environ.get('EMAIL_HOST_USER', 'shivam.updates07@gmail.com')
-_EMAIL_PASS = os.environ.get('EMAIL_HOST_PASSWORD', 'kbzo ksfh urxg lwkm')
-DEFAULT_FROM_EMAIL = 'Socialgram <' + _EMAIL_USER + '>'
-
+# Render Free blocks outbound SMTP. Both password reset and OTP use Brevo HTTPS.
+BREVO_SENDER_EMAIL = os.environ.get('BREVO_SENDER_EMAIL', '').strip()
+DEFAULT_FROM_EMAIL = f'Socialgram <{BREVO_SENDER_EMAIL}>' if BREVO_SENDER_EMAIL else ''
 MAILERS = {
     'default': {
-        'BACKEND': 'django.core.mail.backends.smtp.EmailBackend',
+        'BACKEND': 'userauth.mail.BrevoBackend',
         'OPTIONS': {
-            'host': 'smtp.gmail.com',
-            'port': 587,
-            'use_tls': True,
-            'username': _EMAIL_USER,
-            'password': _EMAIL_PASS,
-            'timeout': 15,
-        }
+            'api_key': os.environ.get('BREVO_API_KEY', '').strip(),
+            'timeout': (3.05, 8),
+        },
     },
 }
 
@@ -188,7 +187,7 @@ else:
     MEDIA_URL = '/media/'
     MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
 LOGIN_URL = '/login/'
-CURRENTS_API_KEY = os.environ.get('CURRENTS_API_KEY', 'c2497440b3884950b961a081cb460fb2')
+CURRENTS_API_KEY = os.environ.get('CURRENTS_API_KEY', '')
 
 ASGI_APPLICATION = 'SocailMeadia.asgi.application'
 
@@ -198,7 +197,6 @@ CHANNEL_LAYERS = {
     },
 }
 
-DEFAULT_FROM_EMAIL = 'Socialgram <' + os.environ.get('EMAIL_HOST_USER', 'noreply@socialgram.com') + '>'
 
 
 REST_FRAMEWORK = {
