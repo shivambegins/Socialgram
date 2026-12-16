@@ -326,27 +326,29 @@
       <div class="logo">Socialgram</div>
 
       {% if invalid %}
-      <p style="color:#ed4956; font-size:0.8rem; text-align:center; margin:-8px 0 16px;">{{ invalid }}</p>
+      <p role="alert" style="color:#ed4956; font-size:0.8rem; text-align:center; margin:-8px 0 16px;">{{ invalid }}</p>
       {% endif %}
 
       <div class="fields" id="fieldsWrap">
         <div class="field">
-          <input type="text" name="fnm" placeholder="Username" required minlength="3">
+          <input type="text" name="fnm" placeholder="Username" aria-label="Username"
+                 autocomplete="username" value="{{ signup_username }}" required minlength="3" maxlength="100">
         </div>
         <div class="field">
-          <input type="email" name="emailid" placeholder="Email" required>
+          <input type="email" name="emailid" placeholder="Email" aria-label="Email"
+                 autocomplete="email" value="{{ signup_email }}" required maxlength="254">
         </div>
         <div class="field">
-          <input type="password" name="pwd" placeholder="Password" required minlength="6">
+          <input type="password" name="pwd" placeholder="Password" aria-label="Password"
+                 autocomplete="new-password" required minlength="6" maxlength="128">
         </div>
       </div>
 
       <p class="hint">
-        People who use our service may have uploaded your contact information.
-        By signing up, you agree to our Terms, Privacy Policy and Cookies Policy.
+        We’ll send a six-digit code to verify your email before creating your account.
       </p>
 
-      <button type="submit" class="submit" id="submitBtn">Sign up</button>
+      <button type="submit" class="submit" id="submitBtn">Send verification code</button>
 
       <div class="divider"><span></span><p>OR</p><span></span></div>
 
@@ -354,7 +356,7 @@
     </form>
 
     <div class="footer-card">
-      Have an account? <a href="#">Log in</a>
+      Have an account? <a href="{% url 'login' %}">Log in</a>
     </div>
   </div>
 
