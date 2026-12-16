@@ -1,3 +1,4 @@
+{% load custom_tags %}
 {% load static %}
 <!DOCTYPE html>
 <html lang="en">
@@ -119,10 +120,10 @@
   <div class="results">
     {% for person, mutual_count in users %}
       <div class="result-card">
-        {% if person.profile.profileimg %}
+        {% if person.profile.profileimg|has_custom_photo %}
           <img class="result-avatar" src="{{ person.profile.profileimg.url }}" alt="">
         {% else %}
-          <div class="result-avatar"></div>
+          <div class="result-avatar" style="display:flex;align-items:center;justify-content:center;font-weight:700;">{{ person.username|first|upper }}</div>
         {% endif %}
         <div class="result-meta">
           <h3>{{ person.username }}</h3>

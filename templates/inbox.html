@@ -1,3 +1,4 @@
+{% load custom_tags %}
 {% load static %}
 <!DOCTYPE html>
 <html lang="en">
@@ -63,13 +64,15 @@
     <button class="btn-cyan" type="button" aria-haspopup="dialog" onclick="document.getElementById('groupModal').showModal()">New group</button>
   </div>
   
+  <button type="button" class="btn-ghost" id="enable-call-notifications" hidden>Enable call notifications</button>
+  <p id="call-notification-status" role="status"></p>
   <div class="conv-list">
     {% for conv in conversations %}
       <a href="{% if conv.is_group %}{% url 'group_conversation' conv.group.id %}{% else %}{% url 'conversation' conv.partner.id %}{% endif %}" class="conv-card{% if conv.unread %} has-unread{% endif %}">
         {% if conv.is_group %}
           <div class="avatar" style="display:flex;align-items:center;justify-content:center;background:var(--panel-2);color:var(--cyan);font-weight:700;font-size:24px;">G</div>
         {% else %}
-          {% if conv.partner.profile.profileimg %}
+          {% if conv.partner.profile.profileimg|has_custom_photo %}
             <img class="avatar" src="{{ conv.partner.profile.profileimg.url }}" alt="">
           {% else %}
             <span class="avatar avatar-fallback" aria-hidden="true">{{ conv.partner.username|first|upper }}</span>

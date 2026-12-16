@@ -1,3 +1,4 @@
+{% load custom_tags %}
 {% load static %}
 <!DOCTYPE html>
 <html lang="en">
@@ -91,10 +92,10 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;"><polyline points="15 18 9 12 15 6"/></svg>
     Back
   </a>
-  {% if partner.profile.profileimg %}
+  {% if partner.profile.profileimg|has_custom_photo %}
     <img class="avatar" src="{{ partner.profile.profileimg.url }}" alt="">
   {% else %}
-    <div class="avatar"></div>
+    <div class="avatar" style="display:flex;align-items:center;justify-content:center;font-weight:700;">{{ partner.username|first|upper }}</div>
   {% endif %}
   <div class="partner-info">
     <h2>{{ partner.username }}</h2>

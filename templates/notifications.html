@@ -1,3 +1,4 @@
+{% load custom_tags %}
 {% load static %}
 <!DOCTYPE html>
 <html lang="en">
@@ -39,10 +40,10 @@
   <h1>Notifications</h1>
   {% for n in notifs %}
     <div class="notif-item {% if not n.is_read %}unread{% endif %}">
-      {% if n.sender.profile.profileimg %}
+      {% if n.sender.profile.profileimg|has_custom_photo %}
         <img class="avatar" src="{{ n.sender.profile.profileimg.url }}" alt="">
       {% else %}
-        <div class="avatar"></div>
+        <div class="avatar" style="display:flex;align-items:center;justify-content:center;font-weight:700;">{{ n.sender.username|first|upper }}</div>
       {% endif %}
       <div class="notif-text">
         <div>
