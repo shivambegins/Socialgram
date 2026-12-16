@@ -47,30 +47,32 @@
     .header h1 { font-size: 22px; }
   }
 </style>
+<link rel="stylesheet" href="{% static 'socialgram/interface.css' %}">
 </head>
-<body>
+<body class="social-interface social-inbox">
+<a href="#main-content" class="skip-link">Skip to content</a>
 
 <nav class="nav">
-  <div class="logo">Socialgram</div>
+  <a class="logo" href="{% url 'home' %}"><span class="brand-mark" aria-hidden="true">SG</span>Socialgram</a>
   <a href="{% url 'home' %}" class="btn-ghost">Back to Feed</a>
 </nav>
 
-<div class="page">
+<main class="page" id="main-content" tabindex="-1">
   <div class="header">
-    <h1>Messages</h1>
-    <button class="btn-cyan" onclick="document.getElementById('groupModal').classList.add('active')">+ New Group</button>
+    <div><h1>Messages</h1><p>Your direct and group conversations.</p></div>
+    <button class="btn-cyan" type="button" aria-haspopup="dialog" onclick="document.getElementById('groupModal').showModal()">New group</button>
   </div>
   
   <div class="conv-list">
     {% for conv in conversations %}
-      <a href="{% if conv.is_group %}{% url 'group_conversation' conv.group.id %}{% else %}{% url 'conversation' conv.partner.id %}{% endif %}" class="conv-card">
+      <a href="{% if conv.is_group %}{% url 'group_conversation' conv.group.id %}{% else %}{% url 'conversation' conv.partner.id %}{% endif %}" class="conv-card{% if conv.unread %} has-unread{% endif %}">
         {% if conv.is_group %}
           <div class="avatar" style="display:flex;align-items:center;justify-content:center;background:var(--panel-2);color:var(--cyan);font-weight:700;font-size:24px;">G</div>
         {% else %}
           {% if conv.partner.profile.profileimg %}
             <img class="avatar" src="{{ conv.partner.profile.profileimg.url }}" alt="">
           {% else %}
-            <div class="avatar"></div>
+            <span class="avatar avatar-fallback" aria-hidden="true">{{ conv.partner.username|first|upper }}</span>
           {% endif %}
         {% endif %}
         
@@ -85,40 +87,44 @@
           </p>
         </div>
         {% if conv.unread > 0 %}
-          <div class="badge">{{ conv.unread }}</div>
+          <span class="badge" aria-label="{{ conv.unread }} unread">{{ conv.unread }}</span>
         {% endif %}
       </a>
     {% empty %}
-      <p style="color:var(--faint);text-align:center;margin-top:40px;">Your inbox is empty.</p>
+      <div class="panel inbox-empty">
+        <strong>No conversations yet.</strong>
+        <p>Find someone to message or start a group.</p>
+        <a class="empty-link" href="{% url 'find_users' %}">Find people</a>
+      </div>
     {% endfor %}
   </div>
-</div>
+</main>
 
 <!-- Create Group Modal -->
-<div class="modal" id="groupModal">
+<dialog class="modal" id="groupModal" aria-labelledby="group-title">
   <div class="modal-content">
-    <h2>Create Group</h2>
+    <h2 id="group-title">Create a group</h2>
     <form action="{% url 'create_group' %}" method="post">
       {% csrf_token %}
       <div class="form-group">
-        <label>Group Name</label>
-        <input type="text" name="name" required placeholder="e.g. Weekend Vibes">
+        <label for="group-name">Group name</label>
+        <input type="text" name="name" id="group-name" maxlength="100" autofocus required placeholder="e.g. Weekend Vibes">
       </div>
       <div class="form-group">
-        <label>Select Members (Hold Ctrl/Cmd to select multiple)</label>
-        <select name="members" multiple required style="height:150px;">
+        <label for="group-members">Members</label>
+        <select id="group-members" name="members" multiple required style="height:150px;">
           {% for u in all_users %}
             <option value="{{ u.id }}">{{ u.username }}</option>
           {% endfor %}
         </select>
       </div>
       <div class="modal-actions">
-        <button type="button" class="btn-ghost" onclick="document.getElementById('groupModal').classList.remove('active')">Cancel</button>
+        <button type="button" class="btn-ghost" onclick="document.getElementById('groupModal').close()">Cancel</button>
         <button type="submit" class="btn-cyan">Create</button>
       </div>
     </form>
   </div>
-</div>
+</dialog>
 
 {% include 'call_toast.html' %}
 
@@ -141,6 +147,7 @@
     }
   }, 10000);
 </script>
+{% include 'partials/mobile_nav.html' with active='inbox' %}
 </body>
 </html>
 
