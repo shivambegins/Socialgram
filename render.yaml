@@ -4,7 +4,7 @@ services:
     env: python
     region: oregon
     plan: free
-    buildCommand: "./build.sh"
+    buildCommand: "bash build.sh"
     startCommand: "daphne -b 0.0.0.0 -p $PORT SocailMeadia.asgi:application"
     envVars:
       - key: SECRET_KEY
@@ -17,9 +17,9 @@ services:
         value: "https://socialgram.onrender.com"
       - key: GEMINI_API_KEY
         sync: false   # You will paste this manually in Render dashboard
-      - key: EMAIL_HOST_USER
+      - key: BREVO_SENDER_EMAIL
         sync: false
-      - key: EMAIL_HOST_PASSWORD
+      - key: BREVO_API_KEY
         sync: false
       - key: AWS_ACCESS_KEY_ID
         sync: false   # Paste in Render dashboard
@@ -30,4 +30,4 @@ services:
       - key: AWS_S3_REGION_NAME
         value: "ap-southeast-2"
       - key: PYTHON_VERSION
-        value: "3.11.9"
+        value: "3.12.16"

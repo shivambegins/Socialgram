@@ -1,0 +1,18 @@
+{% for item in news %}
+  <a href="{{ item.url }}" target="_blank" rel="noopener"
+     style="display:flex; gap:10px; align-items:flex-start; padding:10px 0; border-bottom:1px solid var(--line); text-decoration:none;">
+    {% if item.urlToImage %}
+      <img loading="lazy" decoding="async" src="{{ item.urlToImage }}" alt=""
+           style="width:64px; height:48px; object-fit:cover; border-radius:6px; flex-shrink:0; background:var(--line);"
+           onerror="this.style.display='none'">
+    {% endif %}
+    <div style="flex:1; min-width:0;">
+      <div style="font-size:13px; color:var(--text); margin-bottom:3px; line-height:1.4;">{{ item.title }}</div>
+      <span style="font-size:11px; color:var(--faint); font-family:var(--mono);">
+        {{ item.source.name|default:"Unknown source" }}
+      </span>
+    </div>
+  </a>
+{% empty %}
+  <p style="color:var(--faint); font-size:13px;">No news available right now.</p>
+{% endfor %}

@@ -40,7 +40,7 @@
 
 <script>
 (function() {
-  if (Notification.permission === 'default') {
+  if (window.Notification?.permission === 'default') {
     Notification.requestPermission();
   }
 
@@ -89,7 +89,7 @@
         } catch(e){}
         
         // Browser notification
-        if (Notification.permission === 'granted') {
+        if (window.Notification?.permission === 'granted') {
           const n = new Notification("Incoming call from " + data.caller_name, {
             body: data.is_video ? "Video Call" : "Voice Call",
             requireInteraction: true

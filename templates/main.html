@@ -114,7 +114,6 @@
     overflow: visible !important;
   }
   .feed .panel, .feed-col .composer {
-    will-change: transform, opacity, box-shadow;
     transform-style: preserve-3d;
     transform-origin: center center;
     position: relative;
@@ -207,7 +206,7 @@
     <div class="panel" style="margin-top:16px;">
       <h3 style="font-family:var(--display); font-size:14px; margin-bottom:12px; color:var(--text);">Recent Messages</h3>
       <div style="display:flex; flex-direction:column; gap:12px;">
-        {% for conv in conversations|slice:":5" %}
+        {% for conv in conversations %}
           <a href="{% url 'conversation' conv.partner.id %}" style="display:flex; align-items:center; gap:10px; text-decoration:none;">
             {% if conv.partner.profile.profileimg %}
               <img src="{{ conv.partner.profile.profileimg.url }}" alt="" style="width:36px; height:36px; border-radius:50%; object-fit:cover; flex-shrink:0;">
@@ -222,7 +221,7 @@
                 {% endif %}
               </div>
               <p style="font-size:12px; color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px;">
-                {% if conv.last_msg.sender == request.user %}You: {% endif %}{{ conv.last_msg.text }}
+                {% if conv.last_msg.sender_id == request.user.id %}You: {% endif %}{{ conv.last_msg.text }}
               </p>
             </div>
           </a>
@@ -298,50 +297,35 @@
                 <button type="submit" class="btn btn-solid">Save</button>
               </div>
             </form>
-          {% if post.image %}<img class="post-image" src="{{ post.image.url }}" alt="">{% endif %}
+          {% if post.image %}<img class="post-image" {% if not forloop.first %}loading="lazy" {% endif %} decoding="async" src="{{ post.image.url }}" alt="">{% endif %}
 
           <div class="post-actions">
             <a href="{% url 'like_post' post.id %}" class="post-action {% if post.id in liked_ids %}liked{% endif %}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.8 4.6c-1.8-1.8-4.7-1.8-6.5 0L12 6.9l-2.3-2.3c-1.8-1.8-4.7-1.8-6.5 0-1.8 1.8-1.8 4.7 0 6.5L12 20l8.8-8.9c1.8-1.8 1.8-4.7 0-6.5z"/></svg>
-              {{ post.no_likes }}
+              {{ post.like_count }}
             </a>
             <button class="post-action" onclick="toggleComments('{{ post.id }}')">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
-              {{ post.comments.count }}
+              {{ post.comment_count }}
             </button>
             <a href="{% url 'share_post' post.id %}" class="post-action {% if post.id in shared_ids %}liked{% endif %}" title="Share">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12v8a2 2 0 002 2h12a2 2 0 002-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
-              {{ post.shares.count }}
+              {{ post.share_count }}
             </a>
           </div>
 
-          {% if post.like_set.all %}
+          {% if post.preview %}
             <div class="liked-by">
               Liked by
-              {% for like in post.like_set.all %}
-                <span title="{{ like.created_at|date:'M j, Y, g:i A' }}">{{ like.user.username }}{% if not forloop.last %}, {% endif %}</span>
-              {% endfor %}
+              {% include "post_activity.html" with rows=post.preview likes=True preview=True %}
             </div>
           {% endif %}
 
-          <!-- Comments -->
           <div id="comments-{{ post.id }}" style="margin-top:12px; display:none;">
-            {% for comment in post.comments.all %}
-              <div style="display:flex; align-items:flex-start; gap:8px; padding:7px 0; border-top:1px solid var(--line);">
-                <div style="width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,var(--cyan),var(--coral));flex-shrink:0;"></div>
-                <div style="flex:1;">
-                  <span style="font-size:13px;font-weight:600;color:var(--cyan);">{{ comment.user.username }}</span>
-                  <span style="font-size:13px;color:var(--text);margin-left:6px;">{{ comment.text }}</span>
-                  <div style="font-size:11px;color:var(--faint);font-family:var(--mono);margin-top:2px;">{{ comment.created_at|timesince }} ago
-                    {% if comment.user == request.user %}
-                      <form method="post" action="{% url 'delete_comment' comment.id %}" style="display:inline;">
-                        {% csrf_token %}
-                        <button type="submit" style="background:none;border:none;color:var(--coral);font-size:11px;cursor:pointer;font-family:var(--mono);margin-left:6px;">delete</button>
-                      </form>{% endif %}
-                    </div>
-                  </div>
-                </div>
-            {% endfor %}
+            {% if post.comment_count %}
+              <button class="btn btn-ghost" type="button" data-comments="{% url 'post_comments' post.id %}"
+                      onclick="loadActivity(this, this.dataset.comments)">Load comments</button>
+            {% endif %}
             <form method="post" action="{% url 'add_comment' post.id %}" style="display:flex;gap:8px;margin-top:8px;">
               {% csrf_token %}
               <input type="text" name="text" placeholder="Write a comment…" required
@@ -351,8 +335,9 @@
           </div>
         </div>
       {% empty %}
-        <div class="panel empty-state">No posts yet — be the first to share something.</div>
+        <div class="panel empty-state">{% if stale_page %}No posts left on this page.{% else %}No posts yet — be the first to share something.{% endif %}</div>
       {% endfor %}
+      {% include 'post_navigation.html' %}
     </div>
   </div>
 
@@ -375,11 +360,7 @@
               <span style="font-size:11px; color:var(--cyan); font-family:var(--mono);">{{ mutual_count }} mutual</span>
             {% endif %}
           </div>
-          {% if person.id in connected_ids %}
-            <button class="connect-btn connected" disabled>Connected</button>
-          {% else %}
-            <a href="{% url 'connect' person.id %}" class="connect-btn">Connect</a>
-          {% endif %}
+          <a href="{% url 'connect' person.id %}" class="connect-btn">Connect</a>
           <a href="{% url 'conversation' person.id %}" title="Message"
              style="display:flex;align-items:center;justify-content:center;width:30px;height:30px;
                     border-radius:7px;border:1px solid var(--line);color:var(--muted);flex-shrink:0;">
@@ -407,28 +388,29 @@
         </button>
       </h3>
       <div id="news-body">
-        {% for item in news %}
-          <a href="{{ item.url }}" target="_blank" rel="noopener"
-             style="display:flex; gap:10px; align-items:flex-start; padding:10px 0; border-bottom:1px solid var(--line); text-decoration:none;">
-            {% if item.urlToImage %}
-              <img src="{{ item.urlToImage }}" alt=""
-                   style="width:64px; height:48px; object-fit:cover; border-radius:6px; flex-shrink:0; background:var(--line);"
-                   onerror="this.style.display='none'">
-            {% endif %}
-            <div style="flex:1; min-width:0;">
-              <div style="font-size:13px; color:var(--text); margin-bottom:3px; line-height:1.4;">{{ item.title }}</div>
-              <span style="font-size:11px; color:var(--faint); font-family:var(--mono);">
-                {{ item.source.name|default:item.author|default:"Unknown source" }}
-              </span>
-            </div>
-          </a>
-        {% empty %}
-          <p style="color:var(--faint); font-size:13px;">No news available right now.</p>
-        {% endfor %}
+        {% if news is None %}
+          <p data-news-url="{% url 'news_panel' %}" style="color:var(--faint);font-size:13px;">Loading news…</p>
+        {% else %}
+          {% include 'news_items.html' %}
+        {% endif %}
       </div>
     </div>
 
     <script>
+      async function loadNews() {
+        const placeholder = document.querySelector('[data-news-url]');
+        if (!placeholder) return;
+        const url = placeholder.dataset.newsUrl;
+        delete placeholder.dataset.newsUrl;
+        try {
+          const response = await fetch(url, {redirect: 'error'});
+          if (!response.ok) throw new Error('Unavailable');
+          placeholder.parentElement.innerHTML = await response.text();
+        } catch {
+          placeholder.textContent = 'News is temporarily unavailable.';
+        }
+      }
+
       (function () {
         const body = document.getElementById('news-body');
         const icon = document.getElementById('news-toggle-icon');
@@ -438,6 +420,8 @@
           body.style.display = 'none';
           icon.style.transform = 'rotate(180deg)';
           label.textContent = 'Show';
+        } else {
+          loadNews();
         }
       })();
 
@@ -449,6 +433,7 @@
         body.style.display = isHidden ? 'block' : 'none';
         icon.style.transform = isHidden ? 'rotate(0deg)' : 'rotate(180deg)';
         label.textContent = isHidden ? 'Hide' : 'Show';
+        if (isHidden) loadNews();
         localStorage.setItem('news-collapsed', isHidden ? '0' : '1');
       }
     </script>
@@ -457,12 +442,7 @@
 
 <footer>SOCIALGRAM — built on real connections, not follower counts</footer>
 
-<script>
-  function toggleComments(postId) {
-    const el = document.getElementById('comments-' + postId);
-    el.style.display = el.style.display === 'none' ? 'block' : 'none';
-  }
-</script>
+{% include 'activity_script.html' %}
 <script>
   function toggleEdit(postId) {
     const textEl = document.getElementById("post-text-" + postId);
@@ -479,72 +459,79 @@
 
 
 <script>
+  // Count foreground time only. A delayed response cannot block the next tick.
   let activeSeconds = 0;
   setInterval(() => {
-    if (document.visibilityState === 'visible') {
-      activeSeconds += 10;
-      if (activeSeconds >= 30) {
-        fetch('{% url "ping_screen_time" %}', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-CSRFToken': '{{ csrf_token }}'
-          },
-          body: JS<script>
-(function() {
-  function run3DScroll() {
-    const cards = document.querySelectorAll('.feed-col .panel');
-    if (!cards.length) return;
-    const winH = window.innerHeight;
-    const winCenter = winH / 2;
+    if (document.visibilityState !== 'visible') return;
+    activeSeconds += 10;
+    if (activeSeconds < 30) return;
+    const seconds = activeSeconds;
+    activeSeconds = 0;
+    fetch('{% url "ping_screen_time" %}', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}'},
+      body: JSON.stringify({seconds})
+    }).catch(() => {});
+  }, 10000);
+</script>
+<script>
+(() => {
+  const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const cards = document.querySelectorAll('.feed-col .panel');
+  const visible = new Set();
+  let frame = 0;
 
-    cards.forEach(card => {
+  function paint() {
+    frame = 0;
+    if (motion.matches) return;
+    const h = Math.max(window.innerHeight, 1);
+    // Read geometry together, then apply styles without forcing per-card layouts.
+    const positions = Array.from(visible, card => {
       const rect = card.getBoundingClientRect();
-      const cardCenter = rect.top + rect.height / 2;
-      
-      // Calculate normalized offset from viewport center
-      let offset = (cardCenter - winCenter) / (winH * 0.45);
-      offset = Math.max(-1.4, Math.min(1.4, offset));
-
-      // Dynamic 3D tilt, scale, and pushback
-      const rotateX = offset * -22;                 // tilt angle
-      const scale   = 1 - Math.abs(offset) * 0.07;  // shrink edges
-      const tz      = Math.abs(offset) * -110;      // depth push
-      const opacity = 1 - Math.abs(offset) * 0.35;  // fade edges
-
-      card.style.opacity   = Math.max(0.35, opacity);
-      card.style.transform = 'perspective(1200px) translateZ(' + tz.toFixed(1) + 'px) rotateX(' + rotateX.toFixed(1) + 'deg) scale(' + scale.toFixed(3) + ')';
-
-      // Highlight the card closest to center
-      if (Math.abs(offset) < 0.28) {
-        card.classList.add('scroll-active');
-      } else {
-        card.classList.remove('scroll-active');
-      }
+      const offset = (rect.top + rect.height / 2 - h / 2) / (h * 0.45);
+      return [card, Math.max(-1.4, Math.min(1.4, offset))];
     });
-  }
-
-  let ticking = false;
-  function onScroll() {
-    if (!ticking) {
-      window.requestAnimationFrame(function() {
-        run3DScroll();
-        ticking = false;
-      });
-      ticking = true;
+    for (const [card, offset] of positions) {
+      const distance = Math.abs(offset);
+      card.style.opacity = 1 - distance * 0.35;
+      card.style.transform = `perspective(1200px) translateZ(${-110 * distance}px) rotateX(${-22 * offset}deg) scale(${1 - distance * 0.07})`;
+      card.classList.toggle('scroll-active', distance < 0.28);
     }
   }
 
-  ['scroll', 'resize', 'touchmove', 'wheel'].forEach(function(evt) {
-    window.addEventListener(evt, onScroll, { passive: true });
-    document.addEventListener(evt, onScroll, { passive: true });
-  });
+  function schedule() {
+    if (!frame && !motion.matches) frame = requestAnimationFrame(paint);
+  }
 
-  run3DScroll();
-  window.addEventListener('load', run3DScroll);
-  document.addEventListener('DOMContentLoaded', run3DScroll);
-  setTimeout(run3DScroll, 300);
-  setTimeout(run3DScroll, 1000);
+  function clearCard(card) {
+    card.style.removeProperty('transform');
+    card.style.removeProperty('opacity');
+    card.classList.remove('scroll-active');
+  }
+
+  if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver(entries => {
+      for (const {target, isIntersecting} of entries) {
+        if (isIntersecting) visible.add(target);
+        else {
+          visible.delete(target);
+          clearCard(target);
+        }
+      }
+      schedule();
+    }, {rootMargin: '120px 0px'});
+    cards.forEach(card => observer.observe(card));
+  } else {
+    cards.forEach(card => visible.add(card));
+  }
+  window.addEventListener('scroll', schedule, {passive: true});
+  window.addEventListener('resize', schedule);
+  window.addEventListener('load', schedule);
+  motion.addEventListener('change', () => {
+    if (motion.matches) cards.forEach(clearCard);
+    else schedule();
+  });
+  schedule();
 })();
 </script>
 

@@ -27,6 +27,12 @@ class Post(models.Model):
     created_AT = models.DateTimeField(auto_now_add=True)
     no_likes = models.IntegerField(default=0)
 
+    class Meta:
+        indexes = [
+            models.Index(fields=['-created_AT', '-id'], name='post_feed_order'),
+            models.Index(fields=['user', '-created_AT', '-id'], name='post_profile_order'),
+        ]
+
     def __str__(self):
         return self.user.username
 
@@ -164,12 +170,14 @@ class BlockedUser(models.Model):
 
 class OTPToken(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE)
-    token = models.CharField(max_length=6)
+    # Django password hashes include an algorithm and a per-code salt.
+    token = models.CharField(max_length=128)
+    failed_attempts = models.PositiveSmallIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     purpose = models.CharField(max_length=50, default='delete_account')
 
     def __str__(self):
-        return f'{self.user.username} - {self.token}'
+        return f'{self.purpose} for user {self.user_id}'
 
 
 class DailyScreenTime(models.Model):

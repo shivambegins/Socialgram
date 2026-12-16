@@ -39,3 +39,4 @@ django-cors-headers==4.4.0
 google-genai==2.22.0
 django-storages==1.14.6
 boto3==1.43.123
+django-anymail[brevo]==15.3
