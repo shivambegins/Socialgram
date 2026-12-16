@@ -40,8 +40,20 @@
 
 <script>
 (function() {
-  if (window.Notification?.permission === 'default') {
-    Notification.requestPermission();
+  const permissionButton = document.getElementById('enable-call-notifications');
+  const permissionStatus = document.getElementById('call-notification-status');
+  if (permissionButton && 'Notification' in window) {
+    permissionButton.hidden = false;
+    const updatePermission = () => {
+      permissionButton.disabled = Notification.permission !== 'default';
+      if (Notification.permission === 'granted') permissionStatus.textContent = 'Call notifications are enabled.';
+      if (Notification.permission === 'denied') permissionStatus.textContent = 'Call notifications are blocked. Change this in your browser settings.';
+    };
+    updatePermission();
+    permissionButton.addEventListener('click', async () => {
+      try { await Notification.requestPermission(); } catch { permissionStatus.textContent = 'Could not enable notifications. Check your browser settings.'; return; }
+      updatePermission();
+    });
   }
 
   window._incomingCallData = null;

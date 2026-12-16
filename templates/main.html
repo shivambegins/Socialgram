@@ -158,7 +158,7 @@
     <div class="panel">
       <div class="profile-block">
         <a href="{% url 'profile' request.user.username %}">
-          {% if request.user.profile.profileimg %}
+          {% if request.user.profile.profileimg|has_custom_photo %}
             <img class="avatar" src="{{ request.user.profile.profileimg.url }}" alt="">
           {% else %}
             <span class="avatar avatar-fallback" aria-hidden="true">{{ request.user.username|first|upper }}</span>
@@ -187,10 +187,10 @@
       <div style="display:flex; flex-direction:column; gap:12px;">
         {% for conv in conversations %}
           <a href="{% url 'conversation' conv.partner.id %}" style="display:flex; align-items:center; gap:10px; text-decoration:none;">
-            {% if conv.partner.profile.profileimg %}
+            {% if conv.partner.profile.profileimg|has_custom_photo %}
               <img src="{{ conv.partner.profile.profileimg.url }}" alt="" style="width:36px; height:36px; border-radius:50%; object-fit:cover; flex-shrink:0;">
             {% else %}
-              <div style="width:36px; height:36px; border-radius:50%; background:linear-gradient(135deg,var(--cyan),var(--coral)); flex-shrink:0;"></div>
+              <div style="width:36px; height:36px; border-radius:50%; background:linear-gradient(135deg,var(--cyan),var(--coral)); flex-shrink:0;display:flex;align-items:center;justify-content:center;font-weight:700;color:#06231D;">{{ conv.partner.username|first|upper }}</div>
             {% endif %}
             <div style="flex:1; min-width:0;">
               <div style="display:flex; justify-content:space-between; align-items:baseline;">
@@ -222,7 +222,7 @@
         {% for message in messages %}<p role="alert">{{ message }}</p>{% endfor %}
       {% endif %}
       <div class="composer-row">
-        {% if request.user.profile.profileimg %}
+        {% if request.user.profile.profileimg|has_custom_photo %}
           <img class="post-avatar" src="{{ request.user.profile.profileimg.url }}" alt="">
         {% else %}
           <span class="post-avatar avatar-fallback" aria-hidden="true">{{ request.user.username|first|upper }}</span>
@@ -261,7 +261,7 @@
         <article class="panel post-card">
           <div class="post-head">
             <a href="{% url 'profile' post.user.username %}">
-            {% if post.user.profile.profileimg %}
+            {% if post.user.profile.profileimg|has_custom_photo %}
               <img class="post-avatar" src="{{ post.user.profile.profileimg.url }}" alt="">
             {% else %}
               <span class="post-avatar avatar-fallback" aria-hidden="true">{{ post.user.username|first|upper }}</span>
@@ -345,7 +345,7 @@
           {% else %}
             <strong>No posts to show yet.</strong>
             <p>Share a quick update or find people to connect with.</p>
-            <a class="empty-link" href="{% url 'find_users' %}">Find people</a>
+            <a class="empty-link" href="#composer">Create your first post</a> · <a class="empty-link" href="{% url 'find_users' %}">Find people</a>
           {% endif %}
         </div>
       {% endfor %}
@@ -354,15 +354,16 @@
   </main>
 
   <aside class="side-right" aria-label="Discover people and news">
+    {% if suggestions %}
     <div class="panel">
       <h3 class="title">People to connect with</h3>
       {% for person, mutual_count in suggestions %}
         <div class="suggestion">
           <a href="{% url 'profile' person.username %}">
-          {% if person.profile.profileimg %}
+          {% if person.profile.profileimg|has_custom_photo %}
             <img class="post-avatar" src="{{ person.profile.profileimg.url }}" alt="">
           {% else %}
-            <div class="post-avatar"></div>
+            <div class="post-avatar" style="display:flex;align-items:center;justify-content:center;font-weight:700;">{{ person.username|first|upper }}</div>
           {% endif %}
           </a>
           <div class="suggestion-meta">
@@ -386,6 +387,8 @@
       {% endfor %}
       <a href="{% url 'find_users' %}" class="see-all">See everyone →</a>
     </div>
+    {% endif %}
+    {% if news is None or news %}
     <div class="panel" id="news-panel">
       <h3 class="title">
         Trending in tech <span>live</span>
@@ -408,6 +411,7 @@
       </div>
     </div>
 
+    {% endif %}
     <script>
       async function loadNews() {
         const placeholder = document.querySelector('[data-news-url]');
@@ -417,7 +421,9 @@
         try {
           const response = await fetch(url, {redirect: 'error'});
           if (!response.ok) throw new Error('Unavailable');
-          placeholder.parentElement.innerHTML = await response.text();
+          const body = placeholder.parentElement;
+          body.innerHTML = await response.text();
+          if (body.querySelector('[data-news-empty]')) document.getElementById('news-panel').hidden = true;
         } catch {
           placeholder.textContent = 'News is temporarily unavailable.';
         }
@@ -427,6 +433,7 @@
         const body = document.getElementById('news-body');
         const icon = document.getElementById('news-toggle-icon');
         const label = document.getElementById('news-toggle-label');
+        if (!body || !icon || !label) return;
         const collapsed = localStorage.getItem('news-collapsed') === '1';
         if (collapsed) {
           body.style.display = 'none';

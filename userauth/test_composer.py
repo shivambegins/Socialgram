@@ -23,6 +23,9 @@ class ComposerTests(TestCase):
     def test_empty_feed_does_not_create_posts(self):
         response = self.client.get(reverse('home'))
         self.assertContains(response, 'No posts to show yet.')
+        self.assertContains(response, 'Create your first post')
+        self.assertNotContains(response, '/media/blank_profile-pictures.png')
+        self.assertNotContains(response, 'People to connect with')
         self.assertContains(response, 'aria-label="Mobile navigation"')
         self.assertFalse(Post.objects.exists())
 

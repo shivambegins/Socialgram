@@ -139,17 +139,17 @@
     <div class="panel" style="padding:0; overflow:hidden;">
       <!-- Cover Image -->
       <div style="height:200px; width:100%; background:var(--panel-2); position:relative;">
-        {% if profile_user.profile.coverimg %}
+        {% if profile_user.profile.coverimg|has_custom_photo %}
           <img src="{{ profile_user.profile.coverimg.url }}" style="width:100%; height:100%; object-fit:cover;" alt="Cover">
         {% endif %}
       </div>
       
       <!-- Profile Info -->
       <div style="display:flex; flex-direction:column; align-items:center; text-align:center; padding:20px; margin-top:-70px; position:relative;">
-        {% if profile_user.profile.profileimg %}
+        {% if profile_user.profile.profileimg|has_custom_photo %}
           <img src="{{ profile_user.profile.profileimg.url }}" alt="" style="width:120px; height:120px; border-radius:50%; border:4px solid var(--panel); object-fit:cover; margin-bottom:12px;">
         {% else %}
-          <div style="width:120px; height:120px; border-radius:50%; border:4px solid var(--panel); background:linear-gradient(135deg,var(--cyan),var(--coral)); margin-bottom:12px;"></div>
+          <div style="width:120px; height:120px; border-radius:50%; border:4px solid var(--panel); background:linear-gradient(135deg,var(--cyan),var(--coral)); margin-bottom:12px;display:flex;align-items:center;justify-content:center;font-size:48px;font-weight:700;color:#06231D;">{{ profile_user.username|first|upper }}</div>
         {% endif %}
         
         <h2 style="margin:0; font-family:var(--display); color:var(--text);">{{ profile_user.get_full_name|default:profile_user.username }}</h2>
@@ -211,7 +211,7 @@
         <article class="panel post-card">
           <div class="post-head">
             <a href="{% url 'profile' post.user.username %}">
-            {% if post.user.profile.profileimg %}
+            {% if post.user.profile.profileimg|has_custom_photo %}
               <img class="post-avatar" src="{{ post.user.profile.profileimg.url }}" alt="">
             {% else %}
               <span class="post-avatar avatar-fallback" aria-hidden="true">{{ post.user.username|first|upper }}</span>

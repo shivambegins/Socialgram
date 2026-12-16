@@ -18,3 +18,10 @@ def urlize_tags(text):
         return f'<a href="{url}" style="color:var(--cyan); font-weight:600; text-decoration:none;">@{username}</a>'
         
     return mark_safe(re.sub(r'@(\w+)', replace_tag, text))
+
+@register.filter
+def has_custom_photo(photo):
+    """Ignore legacy placeholder names that are not shipped as media."""
+    return bool(photo and getattr(photo, 'name', str(photo)) not in {
+        'blank_profile-pictures.png', 'blank-cover.png',
+    })
