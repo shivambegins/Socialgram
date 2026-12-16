@@ -103,8 +103,10 @@
   .see-all{display:block; text-align:center; margin-top:10px; font-size:12.5px; color:var(--cyan); font-family:var(--mono);}
   footer{border-top:1px solid var(--line); padding:28px 32px; text-align:center; color:var(--faint); font-size:12.5px; font-family:var(--mono);}
 </style>
+<link rel="stylesheet" href="{% static 'socialgram/interface.css' %}">
 </head>
-<body>
+<body class="social-interface social-profile">
+<a href="#main-content" class="skip-link">Skip to content</a>
 
 <nav class="nav">
   <div class="logo">
@@ -133,7 +135,7 @@
 </nav>
 
 <div class="app">
-  <div class="feed-col">
+  <main class="feed-col" id="main-content" tabindex="-1">
     <div class="panel" style="padding:0; overflow:hidden;">
       <!-- Cover Image -->
       <div style="height:200px; width:100%; background:var(--panel-2); position:relative;">
@@ -206,13 +208,13 @@
 
     <div class="feed" style="margin-top:24px;">
       {% for post in posts %}
-        <div class="panel">
+        <article class="panel post-card">
           <div class="post-head">
             <a href="{% url 'profile' post.user.username %}">
             {% if post.user.profile.profileimg %}
               <img class="post-avatar" src="{{ post.user.profile.profileimg.url }}" alt="">
             {% else %}
-              <div class="post-avatar"></div>
+              <span class="post-avatar avatar-fallback" aria-hidden="true">{{ post.user.username|first|upper }}</span>
             {% endif %}
             </a>
             <div class="post-meta">
@@ -220,7 +222,7 @@
               <span>{{ post.created_AT|timesince }} ago</span>
             </div>
             {% if post.user == request.user %}
-              <div style="margin-left:auto; display:flex; gap:8px;">
+              <div class="post-owner-actions">
                 <button type="button" onclick="toggleEdit('{{ post.id }}')" style="background:none;border:1px solid var(--line);border-radius:7px;color:var(--cyan);font-size:12px;padding:5px 10px;cursor:pointer;display:flex;align-items:center;gap:4px;font-family:var(--mono);">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px;"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>Edit
                 </button>
@@ -248,20 +250,20 @@
                 <button type="submit" class="btn btn-solid">Save</button>
               </div>
             </form>
-          {% if post.image %}<img class="post-image" {% if not forloop.first %}loading="lazy" {% endif %} decoding="async" src="{{ post.image.url }}" alt="">{% endif %}
+          {% if post.image %}<img class="post-image" {% if not forloop.first %}loading="lazy" {% endif %} decoding="async" src="{{ post.image.url }}" alt="Photo posted by {{ post.user.username }}">{% endif %}
 
           <div class="post-actions">
             <a href="{% url 'like_post' post.id %}" class="post-action {% if post.id in liked_ids %}liked{% endif %}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.8 4.6c-1.8-1.8-4.7-1.8-6.5 0L12 6.9l-2.3-2.3c-1.8-1.8-4.7-1.8-6.5 0-1.8 1.8-1.8 4.7 0 6.5L12 20l8.8-8.9c1.8-1.8 1.8-4.7 0-6.5z"/></svg>
-              {{ post.like_count }}
+              <span>{% if post.id in liked_ids %}Liked{% else %}Like{% endif %}</span> {{ post.like_count }}
             </a>
             <button class="post-action" onclick="toggleComments('{{ post.id }}')">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
-              {{ post.comment_count }}
+              <span>Comment</span> {{ post.comment_count }}
             </button>
             <a href="{% url 'share_post' post.id %}" class="post-action {% if post.id in shared_ids %}liked{% endif %}" title="Share">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12v8a2 2 0 002 2h12a2 2 0 002-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
-              {{ post.share_count }}
+              <span>Share</span> {{ post.share_count }}
             </a>
           </div>
 
@@ -279,18 +281,18 @@
             {% endif %}
             <form method="post" action="{% url 'add_comment' post.id %}" style="display:flex;gap:8px;margin-top:8px;">
               {% csrf_token %}
-              <input type="text" name="text" placeholder="Write a comment…" required
+              <input type="text" name="text" aria-label="Write a comment" placeholder="Write a comment…" required
                 style="flex:1;background:var(--panel-2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--text);font-size:13px;outline:none;">
               <button type="submit" style="background:var(--cyan);color:#06231D;border:none;border-radius:8px;padding:8px 14px;font-size:13px;font-weight:700;cursor:pointer;">Post</button>
             </form>
           </div>
-        </div>
+        </article>
       {% empty %}
         <div class="panel empty-state">{% if stale_page %}No posts left on this page.{% else %}No posts yet — be the first to share something.{% endif %}</div>
       {% endfor %}
       {% include 'post_navigation.html' %}
     </div>
-  </div>
+  </main>
 
   </div>
 </footer>
@@ -330,6 +332,7 @@
     }
   }, 10000);
 </script>
+{% include 'partials/mobile_nav.html' with active='profile' %}
 </body>
 </html>
 

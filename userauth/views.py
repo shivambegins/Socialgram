@@ -9,8 +9,10 @@ from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
 from django.utils import timezone
 from django.core.validators import validate_email
+from django.forms import ImageField
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
+from django.urls import reverse
 from django.contrib.auth.models import User
 from django.contrib.auth import authenticate, login, logout
 from django.db import transaction
@@ -85,27 +87,31 @@ def logout_view(request):
     logout(request)
     return redirect('/login')
 @login_required
+@require_POST
 def upload(request):
-    if request.method == 'POST':
-        image = request.FILES.get('image-upload')
-        caption = request.POST.get('captions')
-        Post.objects.create(user=request.user, image=image, caption=caption)
-        return redirect('/')
-    return redirect('/')
+    caption = request.POST.get('captions', '').strip()
+    image = request.FILES.get('image-upload')
+    if len(caption) > Post._meta.get_field('caption').max_length:
+        alerts.error(request, 'Keep your caption to 100 characters or fewer.')
+    elif not caption and image is None:
+        alerts.error(request, 'Write a caption or add a photo.')
+    elif image is not None and image.size > 8 * 1024 * 1024:
+        alerts.error(request, 'Choose a photo smaller than 8 MB.')
+    else:
+        try:
+            image = ImageField(required=False).clean(image)
+            if image is not None and image.image.format not in {'JPEG', 'PNG', 'GIF', 'WEBP'}:
+                raise ValidationError('Unsupported photo format.')
+        except ValidationError:
+            alerts.error(request, 'Choose a valid JPG, PNG, GIF, or WebP photo.')
+        else:
+            Post.objects.create(user=request.user, image=image, caption=caption)
+            return redirect('home')
+    return redirect(reverse('home') + '#composer')
 
 
 @login_required
 def home(request):
-    # Auto-seed welcome posts if feed is empty so users have posts to scroll & explore
-    if not Post.objects.exists():
-        welcome_items = [
-            "🚀 Welcome to Socialgram! Try scrolling up and down on this feed to experience our dynamic 3D scroll physics in action.",
-            "🎥 Connect with friends via WebRTC video calls, and enable AI Meeting Mode to automatically generate meeting transcripts & summaries powered by Google Gemini!",
-            "✨ Upload photos, share memorable moments, track your daily screen time, and chat in real-time with WebSockets."
-        ]
-        for cap in welcome_items:
-            Post.objects.create(user=request.user, caption=cap)
-
     page = post_page(visible_to(Post.objects.all(), request.user, 'user_id'), request.user, request.GET)
     post_ids = [post.pk for post in page['posts']]
     viewed = set(PostView.objects.filter(
