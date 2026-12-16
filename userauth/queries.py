@@ -12,6 +12,7 @@ from django.utils.dateparse import parse_datetime
 from django.utils.timezone import is_aware
 
 from .models import Comment, GroupMessage, Like, Message, MessageGroup, Share
+from .privacy import visible_to
 
 POSTS_PER_PAGE = 20
 
@@ -49,9 +50,9 @@ def post_page(queryset, viewer, params):
     elif direction == 'older':
         queryset = queryset.filter(Q(created_AT__lt=date) | Q(created_AT=date, pk__lt=key))
 
-    shares = Share.objects.filter(post_id=OuterRef('pk'))
-    likes = Like.objects.filter(post_id=OuterRef('pk'))
-    comments = Comment.objects.filter(post_id=OuterRef('pk'))
+    shares = visible_to(Share.objects.filter(post_id=OuterRef('pk')), viewer, 'user_id')
+    likes = visible_to(Like.objects.filter(post_id=OuterRef('pk')), viewer, 'user_id')
+    comments = visible_to(Comment.objects.filter(post_id=OuterRef('pk')), viewer, 'user_id')
     order = ('created_AT', 'pk') if newer else ('-created_AT', '-pk')
     posts = list(
         queryset.select_related('user__profile')
@@ -71,7 +72,7 @@ def post_page(queryset, viewer, params):
         posts.reverse()
 
     # Preview only three names. Load the rest and all comment text on demand.
-    preview = Like.objects.select_related('user').only(
+    preview = visible_to(Like.objects.all(), viewer, 'user_id').select_related('user').only(
         'post_id', 'user__username', 'created_at'
     ).order_by('pk')[:3]
     prefetch_related_objects(posts, Prefetch('like_set', queryset=preview, to_attr='preview'))
@@ -89,9 +90,11 @@ def post_page(queryset, viewer, params):
 
 def direct_previews(user, limit=None):
     """Get the latest message and inbound unread count in one pass per thread."""
+    messages_by_peer = Message.objects.filter(Q(sender=user) | Q(recipient=user)).annotate(
+        peer_id=Case(When(sender=user, then=F('recipient_id')), default=F('sender_id'))
+    )
     threads = (
-        Message.objects.filter(Q(sender=user) | Q(recipient=user))
-        .annotate(peer_id=Case(When(sender=user, then=F('recipient_id')), default=F('sender_id')))
+        visible_to(messages_by_peer, user, 'peer_id')
         .annotate(
             position=Window(RowNumber(), partition_by='peer_id',
                             order_by=[F('created_at').desc(), F('pk').desc()]),
@@ -113,7 +116,7 @@ def direct_previews(user, limit=None):
 
 def inbox_previews(user):
     rows = direct_previews(user)
-    latest = GroupMessage.objects.order_by('-created_at', '-pk')[:1]
+    latest = visible_to(GroupMessage.objects.all(), user, 'sender_id').order_by('-created_at', '-pk')[:1]
     groups = MessageGroup.objects.filter(members__user=user).prefetch_related(
         Prefetch('messages', queryset=latest, to_attr='recent')
     )

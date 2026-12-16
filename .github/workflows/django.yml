@@ -1,0 +1,48 @@
+name: Django checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  django:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: socialgram
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: socialgram
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U socialgram"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SECRET_KEY: isolated-django-ci-key-never-used-in-production
+      DEBUG: "False"
+      ALLOWED_HOSTS: localhost,testserver
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: python manage.py check
+      - run: python manage.py makemigrations --check --dry-run
+      - name: Test on SQLite
+        run: python manage.py test --noinput
+      - name: Test on PostgreSQL
+        env:
+          DATABASE_URL: postgresql://socialgram:test-only@localhost:5432/socialgram
+          REQUIRE_POSTGRES: "True"
+        run: python manage.py test --noinput
