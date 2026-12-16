@@ -13,7 +13,7 @@ from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.models import User
 from django.contrib.auth import authenticate, login, logout
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.contrib.auth.decorators import login_required
 from django.db.models import Q, Count, F, Avg
 from django.views.decorators.http import require_POST
@@ -22,25 +22,47 @@ from django.core.cache import cache
 import requests
 from .mail import DeliveryError
 from .queries import direct_previews, inbox_previews, post_page
+from .signup import (
+    SIGNUP_SESSION_KEY, SignupError, begin_signup, finish_signup, pending_signup,
+    resend_signup, signup_ticket,
+)
 from .models import Profile, Post, Connection, Like, Comment, Notification, Message, Share, PostView, MessageGroup, GroupMember, GroupMessage, BlockedUser, OTPToken, DailyScreenTime, MemorableMoment, MeetingTranscript
 # Create your views here.
 def signup(request):
     if request.method == 'POST':
         try:
-            fnm = request.POST.get('fnm')
-            emailid = request.POST.get('emailid')
-            pwd = request.POST.get('pwd')
-
-            my_user = User.objects.create_user(username=fnm, password=pwd, email=emailid)
-            Profile.objects.create(user=my_user, id_user=my_user.id)
-
-            return redirect('/login')   # no login() call — force them to log in fresh
-
-        except IntegrityError:
-            invalid = "User already exists"
-            return render(request, 'userauth/signup.html', {'invalid': invalid})
+            pending = begin_signup(request.POST.get('fnm'), request.POST.get('emailid'),
+                                   request.POST.get('pwd'), request.META.get('REMOTE_ADDR'))
+        except SignupError as exc:
+            return render(request, 'userauth/signup.html', {'invalid': str(exc)}, status=exc.status)
+        request.session[SIGNUP_SESSION_KEY] = signup_ticket(pending)
+        return redirect('signup_verify')
 
     return render(request, 'userauth/signup.html')
+
+
+def signup_verify(request):
+    ticket = request.session.get(SIGNUP_SESSION_KEY)
+    try:
+        pending = pending_signup(ticket)
+    except SignupError:
+        request.session.pop(SIGNUP_SESSION_KEY, None)
+        return redirect('signup')
+
+    context = {'email': pending.email}
+    if request.method == 'POST':
+        try:
+            if request.POST.get('action') == 'resend':
+                resend_signup(ticket, request.META.get('REMOTE_ADDR'))
+                context['notice'] = 'A new code was sent.'
+            else:
+                finish_signup(ticket, request.POST.get('code'))
+                request.session.pop(SIGNUP_SESSION_KEY, None)
+                return redirect('login')
+        except SignupError as exc:
+            context['error'] = str(exc)
+            return render(request, 'userauth/signup_verify.html', context, status=exc.status)
+    return render(request, 'userauth/signup_verify.html', context)
 
 def login_view(request):
     error = None

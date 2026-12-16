@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Verify your email · Socialgram</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1rem; min-height: 100vh; display: grid; place-items: center;
+           background: #06110e; color: #e8f5f1; font: 1rem/1.5 system-ui, sans-serif; }
+    main { width: min(100%, 27rem); padding: 2rem; background: #0a1c17;
+           border: 1px solid #234338; border-radius: 1rem; }
+    h1 { margin: 0 0 1rem; font-size: 1.65rem; }
+    strong { overflow-wrap: anywhere; }
+    label { display: block; }
+    input, button { width: 100%; padding: .7rem .8rem; border-radius: .5rem; font: inherit; }
+    input { margin: .3rem 0 .85rem; border: 1px solid #47695e; background: #06110e; color: inherit; }
+    button { border: 1px solid #4fe3c1; background: #4fe3c1; color: #06231a; cursor: pointer; }
+    .secondary { margin: .6rem 0; background: transparent; color: #9be9d5; }
+    a { color: #9be9d5; }
+    .error { color: #ffb0b0; }
+    .hint { color: #aacbc1; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Verify your email</h1>
+    <p>Enter the six-digit code sent to <strong>{{ email }}</strong>.</p>
+    <p id="code-hint" class="hint">The code expires in 10 minutes. Check your spam folder if you don’t see it.</p>
+    {% if error %}<p role="alert" class="error">{{ error }}</p>{% endif %}
+    {% if notice %}<p role="status">{{ notice }}</p>{% endif %}
+    <form method="post" action="{% url 'signup_verify' %}">
+      {% csrf_token %}
+      <label for="otp">Verification code</label>
+      <input id="otp" name="code" type="text" inputmode="numeric" maxlength="6"
+             pattern="[0-9]{6}" autocomplete="one-time-code" aria-describedby="code-hint" required>
+      <button type="submit">Verify and create account</button>
+    </form>
+    <form method="post" action="{% url 'signup_verify' %}">
+      {% csrf_token %}
+      <button class="secondary" type="submit" name="action" value="resend">Send a new code</button>
+    </form>
+    <a href="{% url 'signup' %}">Start signup again</a>
+  </main>
+</body>
+</html>

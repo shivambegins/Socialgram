@@ -4,6 +4,17 @@ from django.db import models
 from django.contrib.auth.models import User
 
 
+class PendingSignup(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    username = models.CharField(max_length=100)
+    email = models.EmailField()
+    password_hash = models.CharField(max_length=128)
+    code_hash = models.CharField(max_length=128)
+    code_expires_at = models.DateTimeField()
+    expires_at = models.DateTimeField(db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+
+
 class Profile(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE)
     name = models.CharField(max_length=100)
