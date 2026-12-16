@@ -36,7 +36,10 @@ if not SECRET_KEY:
         raise ImproperlyConfigured('Set a stable SECRET_KEY in the service environment.')
     SECRET_KEY = get_random_secret_key()
 
-ALLOWED_HOSTS = os.environ.get('ALLOWED_HOSTS', '*').split(',')
+DEFAULT_HOSTS = os.environ.get('RENDER_EXTERNAL_HOSTNAME') or 'localhost,127.0.0.1,[::1]'
+ALLOWED_HOSTS = [
+    host.strip() for host in os.environ.get('ALLOWED_HOSTS', DEFAULT_HOSTS).split(',') if host.strip()
+]
 
 # Required for CSRF to work behind Render HTTPS proxy
 CSRF_TRUSTED_ORIGINS = os.environ.get('CSRF_TRUSTED_ORIGINS', 'https://*.onrender.com').split(',')
@@ -105,9 +108,13 @@ DATABASES = {
     }
 }
 
-if 'DATABASE_URL' in os.environ:
+if os.environ.get('DATABASE_URL', '').strip():
     import dj_database_url
     DATABASES['default'] = dj_database_url.config(conn_max_age=600)
+
+if os.environ.get('REQUIRE_POSTGRES') == 'True':
+    if DATABASES['default']['ENGINE'] != 'django.db.backends.postgresql':
+        raise ImproperlyConfigured('REQUIRE_POSTGRES needs a PostgreSQL DATABASE_URL.')
 
 
 # Password validation
@@ -211,4 +218,8 @@ SIMPLE_JWT = {
     'REFRESH_TOKEN_LIFETIME': timedelta(days=30),
 }
 
-CORS_ALLOW_ALL_ORIGINS = True # Good for mobile app dev
+CORS_ALLOW_ALL_ORIGINS = DEBUG
+CORS_ALLOWED_ORIGINS = [
+    origin.strip() for origin in os.environ.get('CORS_ALLOWED_ORIGINS', '').split(',')
+    if origin.strip()
+]
