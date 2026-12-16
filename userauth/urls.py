@@ -8,6 +8,7 @@ urlpatterns = [
     path('news/', views.news_panel, name='news_panel'),
     path('', views.home, name='home'),
     path('signup/', views.signup, name='signup'),
+    path('signup/verify/', views.signup_verify, name='signup_verify'),
     path('login/', views.login_view, name='login'),
     path('logout/', views.logout_view, name='logout'),
     path('upload/', views.upload, name='upload'),
