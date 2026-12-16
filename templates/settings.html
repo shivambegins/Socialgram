@@ -163,7 +163,10 @@
               <div style="color:var(--muted); font-size:13px;">@{{ b.blocked.username }}</div>
             </div>
           </div>
-          <a href="{% url 'unblock_user' b.blocked.username %}" class="btn btn-ghost" style="padding:6px 12px;">Unblock</a>
+          <form action="{% url 'unblock_user' b.blocked.username %}" method="post">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-ghost" style="padding:6px 12px;">Unblock</button>
+          </form>
         </div>
         {% endfor %}
       {% else %}
