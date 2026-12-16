@@ -21,6 +21,7 @@ from django.conf import settings
 from django.core.cache import cache
 import requests
 from .mail import DeliveryError
+from .privacy import visible_to
 from .queries import direct_previews, inbox_previews, post_page
 from .signup import (
     SIGNUP_SESSION_KEY, SignupError, begin_signup, finish_signup, pending_signup,
@@ -30,11 +31,15 @@ from .models import Profile, Post, Connection, Like, Comment, Notification, Mess
 # Create your views here.
 def signup(request):
     if request.method == 'POST':
+        username = request.POST.get('fnm', '')
+        email = request.POST.get('emailid', '')
         try:
-            pending = begin_signup(request.POST.get('fnm'), request.POST.get('emailid'),
+            pending = begin_signup(username, email,
                                    request.POST.get('pwd'), request.META.get('REMOTE_ADDR'))
         except SignupError as exc:
-            return render(request, 'userauth/signup.html', {'invalid': str(exc)}, status=exc.status)
+            return render(request, 'userauth/signup.html', {
+                'invalid': str(exc), 'signup_username': username, 'signup_email': email,
+            }, status=exc.status)
         request.session[SIGNUP_SESSION_KEY] = signup_ticket(pending)
         return redirect('signup_verify')
 
@@ -101,7 +106,7 @@ def home(request):
         for cap in welcome_items:
             Post.objects.create(user=request.user, caption=cap)
 
-    page = post_page(Post.objects.all(), request.user, request.GET)
+    page = post_page(visible_to(Post.objects.all(), request.user, 'user_id'), request.user, request.GET)
     post_ids = [post.pk for post in page['posts']]
     viewed = set(PostView.objects.filter(
         user=request.user, post_id__in=post_ids
@@ -114,7 +119,10 @@ def home(request):
         **page,
         'suggestions': get_suggested_users(request.user),
         'news': cache.get('trending_news'),
-        'unread_notif_count': Notification.objects.filter(recipient=request.user, is_read=False).count(),
+        'unread_notif_count': visible_to(
+            Notification.objects.filter(recipient=request.user, is_read=False),
+            request.user, 'sender_id',
+        ).count(),
         'conversations': direct_previews(request.user, limit=5),
     })
 
@@ -123,7 +131,7 @@ def home(request):
 def find_users(request):
     query = request.GET.get('q', '').strip()
     connected_ids = set(Connection.objects.filter(from_user=request.user).values_list('to_user_id', flat=True))
-    users_qs = (User.objects
+    users_qs = (visible_to(User.objects.all(), request.user, 'pk')
                 .exclude(id=request.user.id)
                 .select_related('profile'))
     if query:
@@ -145,7 +153,7 @@ def find_users(request):
 
 @login_required
 def connect(request, user_id):
-    target = get_object_or_404(User, id=user_id)
+    target = get_object_or_404(visible_to(User.objects.all(), request.user, 'pk'), id=user_id)
     _, created = Connection.objects.get_or_create(from_user=request.user, to_user=target)
     if created:
         Notification.objects.create(
@@ -155,7 +163,7 @@ def connect(request, user_id):
 
 @login_required
 def like_post(request, post_id):
-    post = get_object_or_404(Post, id=post_id)
+    post = get_object_or_404(visible_to(Post.objects.all(), request.user, 'user_id'), id=post_id)
     like, created = Like.objects.get_or_create(user=request.user, post=post)
     if not created:
         like.delete()
@@ -204,13 +212,16 @@ def news_panel(request):
 def get_suggested_users(user, limit=5):
     """Prefer mutuals and nearby members. Keep large connection sets in SQL."""
     connected = Connection.objects.filter(from_user=user).values('to_user_id')
-    candidates = User.objects.exclude(pk=user.pk).exclude(pk__in=connected).select_related('profile')
+    candidates = visible_to(User.objects.all(), user, 'pk').exclude(
+        pk=user.pk
+    ).exclude(pk__in=connected).select_related('profile')
     # Tier 1: mutual connections
     mutual_rows = (
         Connection.objects
         .filter(from_user_id__in=connected)
         .exclude(to_user=user)
         .exclude(to_user_id__in=connected)
+        .filter(to_user_id__in=candidates.values('pk'))
         .values('to_user_id')
         .annotate(mutual_count=Count('to_user_id'))
         .order_by('-mutual_count')[:limit]
@@ -245,7 +256,9 @@ def get_suggested_users(user, limit=5):
 @login_required
 def post_activity(request, post_id, *, likes=False):
     """Return one batch of reactions for a post visible in the public feed."""
-    post = get_object_or_404(Post.objects.only('pk'), pk=post_id)
+    post = get_object_or_404(
+        visible_to(Post.objects.only('pk'), request.user, 'user_id'), pk=post_id,
+    )
     try:
         after = int(request.GET.get('after', 0))
         if not 0 <= after < 2**63:
@@ -257,7 +270,8 @@ def post_activity(request, post_id, *, likes=False):
     if not likes:
         fields.append('text')
     size = 20
-    rows = list(model.objects.filter(post=post, pk__gt=after).select_related('user')
+    visible_rows = visible_to(model.objects.filter(post=post, pk__gt=after), request.user, 'user_id')
+    rows = list(visible_rows.select_related('user')
                 .only(*fields).order_by('pk')[:size + 1])
     return render(request, 'post_activity.html', {
         'post': post, 'likes': likes, 'rows': rows[:size], 'more': len(rows) > size,
@@ -267,7 +281,7 @@ def post_activity(request, post_id, *, likes=False):
 @login_required
 @require_POST
 def add_comment(request, post_id):
-    post = get_object_or_404(Post, id=post_id)
+    post = get_object_or_404(visible_to(Post.objects.all(), request.user, 'user_id'), id=post_id)
     text = request.POST.get('text', '').strip()
     if text:
         comment = Comment.objects.create(user=request.user, post=post, text=text)
@@ -291,7 +305,7 @@ def delete_comment(request, comment_id):
 
 @login_required
 def share_post(request, post_id):
-    post = get_object_or_404(Post, id=post_id)
+    post = get_object_or_404(visible_to(Post.objects.all(), request.user, 'user_id'), id=post_id)
     _, created = Share.objects.get_or_create(user=request.user, post=post)
     if created and post.user != request.user:
         Notification.objects.create(
@@ -315,7 +329,9 @@ def delete_post(request, post_id):
 
 @login_required
 def notifications_view(request):
-    notifs = Notification.objects.filter(recipient=request.user).select_related('sender__profile')
+    notifs = visible_to(
+        Notification.objects.filter(recipient=request.user), request.user, 'sender_id',
+    ).select_related('sender__profile')
     notifs.filter(is_read=False).update(is_read=True)
     return render(request, 'notifications.html', {'notifs': notifs})
 
@@ -327,13 +343,16 @@ def inbox(request):
     """Show one row per conversation partner, with latest message preview."""
     user = request.user
     conversations = inbox_previews(user)
-    all_users = User.objects.exclude(id=user.id).only('id', 'username')
+    all_users = visible_to(User.objects.all(), user, 'pk').exclude(id=user.id).only('id', 'username')
     return render(request, 'inbox.html', {'conversations': conversations, 'all_users': all_users})
 
 
 @login_required
 def conversation(request, user_id):
-    partner = get_object_or_404(User.objects.select_related('profile'), id=user_id)
+    partner = get_object_or_404(
+        visible_to(User.objects.select_related('profile'), request.user, 'pk'),
+        id=user_id, is_active=True,
+    )
     messages = Message.objects.filter(
         Q(sender=request.user, recipient=partner) |
         Q(sender=partner, recipient=request.user)
@@ -352,13 +371,21 @@ def conversation(request, user_id):
 def create_group(request):
     if request.method == 'POST':
         name = request.POST.get('name', '').strip()
-        member_ids = request.POST.getlist('members')
-        if name and member_ids:
-            grp = MessageGroup.objects.create(name=name, admin=request.user)
-            GroupMember.objects.create(group=grp, user=request.user)
-            for uid in member_ids:
-                if int(uid) != request.user.id:
-                    GroupMember.objects.create(group=grp, user_id=uid)
+        try:
+            member_ids = {int(value) for value in request.POST.getlist('members')}
+        except ValueError:
+            return HttpResponseBadRequest('Invalid group members.')
+        member_ids.discard(request.user.pk)
+        if name and len(name) <= 100 and member_ids:
+            members = visible_to(User.objects.filter(is_active=True), request.user, 'pk')
+            allowed = set(members.filter(pk__in=member_ids).values_list('pk', flat=True))
+            if allowed != member_ids:
+                return HttpResponseBadRequest('One or more group members are unavailable.')
+            with transaction.atomic():
+                grp = MessageGroup.objects.create(name=name, admin=request.user)
+                GroupMember.objects.bulk_create(
+                    GroupMember(group=grp, user_id=uid) for uid in member_ids | {request.user.pk}
+                )
             return redirect('group_conversation', group_id=grp.id)
     return redirect('inbox')
 
@@ -368,8 +395,8 @@ def group_conversation(request, group_id):
     if not GroupMember.objects.filter(group=grp, user=request.user).exists():
         return redirect('inbox')
         
-    messages = grp.messages.select_related('sender').all()
-    members = grp.members.select_related('user__profile').all()
+    messages = visible_to(grp.messages.all(), request.user, 'sender_id').select_related('sender')
+    members = visible_to(grp.members.all(), request.user, 'user_id').select_related('user__profile')
     
     return render(request, 'group_conversation.html', {
         'group': grp,
@@ -389,7 +416,9 @@ def edit_post(request, post_id):
 
 @login_required
 def profile(request, username):
-    user = get_object_or_404(User.objects.select_related('profile'), username=username)
+    user = get_object_or_404(
+        visible_to(User.objects.select_related('profile'), request.user, 'pk'), username=username,
+    )
     if request.user.pk != user.pk and hasattr(user, 'profile'):
         Profile.objects.filter(user=user).update(view_count=F('view_count') + 1)
         user.profile.view_count += 1
@@ -420,8 +449,18 @@ def merge_call(request):
     if not current_partner_id or not new_caller_id:
         return JsonResponse({'error': 'Missing parameters'}, status=400)
     
-    current_partner = get_object_or_404(User, id=current_partner_id)
-    new_caller = get_object_or_404(User, id=new_caller_id)
+    candidates = visible_to(User.objects.filter(is_active=True), request.user, 'pk')
+    try:
+        current_partner_id = int(current_partner_id)
+        new_caller_id = int(new_caller_id)
+    except ValueError:
+        return JsonResponse({'error': 'Invalid participants'}, status=400)
+    if len({request.user.pk, current_partner_id, new_caller_id}) != 3:
+        return JsonResponse({'error': 'Choose two different participants'}, status=400)
+    current_partner = get_object_or_404(candidates, id=current_partner_id)
+    new_caller = get_object_or_404(
+        visible_to(candidates, current_partner, 'pk'), id=new_caller_id,
+    )
     
     # Create a new group for the merged call
     grp = MessageGroup.objects.create(
@@ -477,8 +516,10 @@ def user_settings(request):
         
     chart_data = json.dumps({'labels': labels, 'data': data})
     
-    liked_posts = Post.objects.filter(like__user=user).order_by('-like__created_at')
-    user_comments = Comment.objects.filter(user=user).select_related('post__user').order_by('-created_at')
+    liked_posts = visible_to(Post.objects.filter(like__user=user), user, 'user_id').order_by('-like__created_at')
+    user_comments = visible_to(Comment.objects.filter(user=user), user, 'post__user_id').select_related(
+        'post__user',
+    ).order_by('-created_at')
     blocked_users = BlockedUser.objects.filter(blocker=user).select_related('blocked__profile')
     
     context = {
@@ -497,21 +538,24 @@ def user_settings(request):
     return render(request, 'settings.html', context)
 
 @login_required
+@require_POST
 def block_user(request, username):
     target_user = get_object_or_404(User, username=username)
     if target_user != request.user:
-        BlockedUser.objects.get_or_create(blocker=request.user, blocked=target_user)
-        Connection.objects.filter(from_user=request.user, to_user=target_user).delete()
-        Connection.objects.filter(from_user=target_user, to_user=request.user).delete()
-    return redirect('profile', username=username)
+        with transaction.atomic():
+            BlockedUser.objects.get_or_create(blocker=request.user, blocked=target_user)
+            Connection.objects.filter(
+                Q(from_user=request.user, to_user=target_user) |
+                Q(from_user=target_user, to_user=request.user)
+            ).delete()
+    return redirect('user_settings')
 
 @login_required
+@require_POST
 def unblock_user(request, username):
     target_user = get_object_or_404(User, username=username)
     BlockedUser.objects.filter(blocker=request.user, blocked=target_user).delete()
-    if request.META.get('HTTP_REFERER') and 'settings' in request.META.get('HTTP_REFERER'):
-        return redirect('user_settings')
-    return redirect('profile', username=username)
+    return redirect('user_settings')
 
 OTP_LIFETIME = timedelta(minutes=10)
 RESEND_DELAY = timedelta(seconds=60)
