@@ -1,13 +1,17 @@
 # Socialgram ✨
 
-Socialgram is a modern, real-time social media web application built with **Django**, **Django Channels**, and **WebSockets**. It features a beautiful dark-mode UI inspired by the latest design trends (glassmorphism, clean typography) and includes advanced real-time communication capabilities like live messaging, instant notifications, and WebRTC video/voice calling.
+Socialgram is a Django social app with a post feed, real-time messaging, group chat, and browser calls. New accounts verify their email with a six-digit code.
+
+[Live demo](https://socialgram-ijnh.onrender.com/) · [Performance measurements](PERFORMANCE.md) · [Production setup and migration](docs/deployment.md)
+
+In the local benchmark with 40 posts, feed SQL queries dropped from **147 to 13** and inbox queries from **150 to 7**.
 
 ## 🚀 Features
 
 ### Core Social Features
-- **User Authentication:** Signup, login, and password resets using Brevo over HTTPS.
+- **User Authentication:** Email verification at signup, login, and password reset links. Brevo delivers verification codes and reset emails over HTTPS.
 - **Custom Profiles:** Upload avatars, write bios, update locations, and view activity stats.
-- **Posts & Feed:** Create posts with images and captions. The home feed intelligently filters out blocked users and prioritizes relevant content.
+- **Posts & Feed:** Create posts with images and captions. The feed shows recent posts first and filters out posts from blocked accounts.
 - **Interactions:** Like posts, leave comments, and share content seamlessly.
 - **Connections:** Connect with friends and build your network.
 
