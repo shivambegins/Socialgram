@@ -1,11 +1,11 @@
 from rest_framework import serializers
 from django.contrib.auth.models import User
-from userauth.models import Profile, Post, Comment, Like, Message, Notification, Connection, DailyScreenTime
+from userauth.models import Like, Post, Profile
 
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ['id', 'username', 'email']
+        fields = ['id', 'username']
 
 class ProfileSerializer(serializers.ModelSerializer):
     user = UserSerializer(read_only=True)
@@ -20,6 +20,7 @@ class PostSerializer(serializers.ModelSerializer):
     class Meta:
         model = Post
         fields = ['id', 'user', 'image', 'caption', 'created_AT', 'no_likes', 'is_liked']
+        read_only_fields = ['no_likes']
 
     def get_is_liked(self, obj):
         if hasattr(obj, 'viewer_liked'):
